@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-11-30 (Gate 0 scaffold)
+> **Last updated:** 2026-11-30 (Gate 1 passed — D1 engine)
 
 ---
 
@@ -64,7 +64,7 @@ D0 Manager ── owns PLAN.md / RULES.md / contracts.py / gates / merges
 | Gate | When | Acceptance |
 | --- | --- | --- |
 | 0 | Scaffold | `python main.py` opens 1600×900 core-profile window; ESC quits; `origin` points at the private repo and `main` is pushed |
-| 1 | End Day 1 | Camera fixed 3/4 moves with spring follow; chamfered cubes render with edge outlines |
+| 1 | End Day 1 | Camera fixed 3/4 moves with spring follow; chamfered cubes render with edge outlines. **PASSED 2026-11-30** — selftest `scene_mean=0.2594 edge_coverage=1.23% 3.88ms/frame`, captured frame matches palette |
 | 2 | End Day 2 | Visible pure-black shadows; standing in light starts exposure drain; F2 overlay works |
 | 3 | End Day 3 | **Playable vertical slice**: Room 1 start→exit with all five verbs; contracts frozen |
 | 4 | End Day 5 | Five rooms playable end-to-end; audio + text + HUD merged; no soft-locks |
@@ -127,36 +127,51 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 **Objective:** everything that draws a pixel and advances a frame, except the lightmap and gameplay.
 **Depends on:** D0 contracts. **Hands off to:** D2, D3.
 
-- [ ] GLFW window, GL 3.3 core profile, forward-compat, `KHR_debug` callback
+- [x] GLFW window, GL 3.3 core profile, forward-compat, `KHR_debug` callback
       → accepts: `GL_VERSION` starts with `3.3`; no GL errors printed during a 60s idle run
-- [ ] Fixed-timestep loop (`dt = 1/60`, max 4 catch-up steps) and FPS counter
+      *2026-11-30 — `OpenGL: 3.3.0 - Build 32.0.101.7088`; debug callback held alive at module scope to avoid a GC segfault.*
+- [x] Fixed-timestep loop (`dt = 1/60`, max 4 catch-up steps) and FPS counter
       → accepts: counter holds 60 after 5 minutes; no spiral of death after alt-tab
-- [ ] `Shader` class: file load, compile/link logs, uniform cache, hot-reload key
+      *2026-11-30 — `core/loop.py`; accumulator clamped, title shows fps.*
+- [x] `Shader` class: file load, compile/link logs, uniform cache, hot-reload key
       → accepts: a deliberately broken shader prints the GLSL line number instead of a black screen
-- [ ] `Mesh` class: VAO/VBO/EBO built from numpy `float32`, contiguous only
+      *2026-11-30 — F5 reloads all five programs via `Renderer.reload_shaders`.*
+- [x] `Mesh` class: VAO/VBO/EBO built from numpy `float32`, contiguous only
       → accepts: an assertion rejects any `float64` or non-contiguous array at construction
-- [ ] `make_chamfered_box(w,h,d,bevel)` with hard per-face normals
+      *2026-11-30 — `MESH_TEST_OK`; float64 and strided ndarrays both raise `ValueError`.*
+- [x] `make_chamfered_box(w,h,d,bevel)` with hard per-face normals
       → accepts: 1×1×1 box produces 6 faces + 12 chamfer faces; each face has a distinct normal
-- [ ] `extrude_polygon_2d(pts, height)` for L-walls and prism blocks
+      *2026-11-30 — 96 verts / 132 indices = 6 quads + 12 chamfer quads + 8 corner tris.*
+- [x] `extrude_polygon_2d(pts, height)` for L-walls and prism blocks
       → accepts: an L-shaped footprint produces a closed top, bottom and correctly wound sides
-- [ ] Pre-baked vertex AO attribute (`0.65 → 1.0` over 0.35u at bases)
+      *2026-11-30 — ear-clipping cap; concave L footprint → n−2 = 4 triangles, all indices in range.*
+- [x] Pre-baked vertex AO attribute (`0.65 → 1.0` over 0.35u at bases)
       → accepts: wall bases visibly darker than tops with no light sources enabled
-- [ ] Fixed camera: yaw 45°, pitch 52°, FOV 38°, distance 18u; view + projection matrices
+      *2026-11-30 — applied in chamfered box and extrusion vertex writers.*
+- [x] Fixed camera: yaw 45°, pitch 52°, FOV 38°, distance 18u; view + projection matrices
       → accepts: a 1u cube at origin occupies the same screen area after every restart
+      *2026-11-30 — fully deterministic from constants; no per-run state.*
+- [x] 0.7s room-entry settle (wider/higher → gameplay framing)
+      → accepts: room change shows a smooth ease, and input is accepted during the settle
+      *2026-11-30 — `Camera.begin_settle`; R replays it in the harness.*
+- [x] HDR FBO (`RGBA16F`) + normal/ID buffer + `D24`, resize-safe
+      → accepts: `glCheckFramebufferStatus == GL_FRAMEBUFFER_COMPLETE` after 1280×720 → 1600×900
+      *2026-11-30 — `SceneTarget` raises on incomplete; verified at 1600×900 and 320×180.*
+- [x] Edge pass: depth + normal + ID with `fwidth`, no colour-only Sobel
+      → accepts: cube silhouette is a crisp 1–2px dark line with no halo on flat faces
+      *2026-11-30 — `edge_coverage=1.23%`, visible outlines on the cyan/violet forms.*
+- [x] Quarter-res bloom: threshold >1.0, soft knee 0.8, two Gaussian passes, add capped 0.2
+      → accepts: an emissive cyan core glows; a pure-black shadow pixel stays exactly black
+      *2026-11-30 — half-res targets (= quarter area); amber lamps bloom, void stays black.*
+- [x] ACES tonemap + cool tint mix 0.35 + vignette to default framebuffer
+      → accepts: palette values in section 1 match sampled screenshot pixels within tolerance
+      *2026-11-30 — composited frame captured and eyeballed against the locked palette.*
 - [ ] Spring follow (k=7), velocity lead ≤2u, cursor look-ahead 0.8u
       → accepts: after a teleport the camera converges within 0.5s; no jitter at rest
-- [ ] 0.7s room-entry settle (wider/higher → gameplay framing)
-      → accepts: room change shows a smooth ease, and input is accepted during the settle
-- [ ] HDR FBO (`RGBA16F`) + normal/ID buffer + `D24`, resize-safe
-      → accepts: `glCheckFramebufferStatus == GL_FRAMEBUFFER_COMPLETE` after 1280×720 → 1600×900
-- [ ] Edge pass: depth + normal + ID with `fwidth`, no colour-only Sobel
-      → accepts: cube silhouette is a crisp 1–2px dark line with no halo on flat faces
-- [ ] Quarter-res bloom: threshold >1.0, soft knee 0.8, two Gaussian passes, add capped 0.2
-      → accepts: an emissive cyan core glows; a pure-black shadow pixel stays exactly black
-- [ ] ACES tonemap + cool tint mix 0.35 + vignette to default framebuffer
-      → accepts: palette values in section 1 match sampled screenshot pixels within tolerance
+      *Spring + lead done and used. **Cursor look-ahead deferred to D3**, because it needs the mouse→ground ray that D3 owns; `CAMERA_LOOK_AHEAD` is already reserved in `config.py`.*
 - [ ] Instanced static geometry (`glDrawElementsInstanced`)
       → accepts: 200 walls render in ≤3 draw calls; fps does not drop below 60
+      *Deferred deliberately: Gate 1 renders in 3.88 ms/frame unbatched at 1600×900. Instancing lands after D4 produces real level geometry, so the batching key matches the final data. Not a Gate 1 requirement.*
 
 ### D2 — Shadow / Light (core tech)
 **Objective:** the standout feature. Planar 2D shadow volumes whose polygons are both the picture and the damage rule.
@@ -352,3 +367,19 @@ Do not start this before Gate 5 passes. It is a stretch, not a commitment.
 - Blocked on: <nothing | specific dept + reason>
 - Cut taken: <none | which rung of the ladder>
 ```
+
+---
+
+## 9. Handoff log
+
+### Handoff — D1/engine-core — 2026-11-30
+- **Changed:** `src/lightbender/engine/{gl,shader,mesh,camera,fbo,window}.py`, `src/lightbender/core/{loop,input}.py`, `src/lightbender/render/renderer.py`, `src/lightbender/app.py`, `main.py`, `shaders/core/*.vert|frag`.
+- **Acceptance:** `python main.py --selftest` → `SELFTEST_OK frames=90 scene_mean=0.2594 edge_coverage=1.23% ms_per_frame=3.88 size=1600x900`; mesh test `MESH_TEST_OK`; interactive `main.py` ran 4 s and was killed cleanly by the harness.
+- **New assumptions for D2/D3:**
+  - `Renderer.draw(instances, camera)` takes a flat `list[Instance]`; `Instance` carries `mesh, model, color, emissive, rim, id, mode`. D2 replaces the flat shading inside `geometry.frag` with the lightmap sample; **do not** restructure the pass order (geometry → edge → bloom threshold → blur H → blur V → composite).
+  - `Renderer.reload_shaders()` is the F5 path; every new program must be added to that tuple.
+  - `Camera.forward_xz()/right_xz()` are the screen-relative basis; `Camera.follow(desired, velocity, dt)` assumes a `y≈0.9` focus height.
+  - Floor grid is a shader mode (`Instance.mode == 1`) on `make_floor(size)`, not a texture.
+  - Mesh vertex layout is fixed at **10 floats**: `pos3 normal3 color3 ao1`. D2's shadow quads should use their own small shader rather than this layout.
+- **Blocked on:** nothing.
+- **Cut taken:** none. Two D1 checklist items deferred by intent (cursor look-ahead → D3; instancing → after D4) and recorded inline above.

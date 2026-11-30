@@ -26,12 +26,17 @@ python main.py
 | Wheel (while holding) | Rotate a block in 15° steps |
 | `Space` | Shadow-dash — needs a dark landing zone, costs 18 exposure |
 | `F2` | Debug overlay (light cones, shadow quads, CPU hit test) |
-| `F5` | Hot-reload current level JSON |
+| `F5` | Hot-reload (shaders now; current level JSON once D4 lands) |
+| `R` | Replay the room-entry camera settle |
 | `N` / `G` | Skip room / god mode (demo safety) |
 
 ## Status
 
-**Gate 0 — scaffold.** The window opens and clears to obsidian. Everything else is a stub with its owner and acceptance test recorded in `PLAN.md`.
+**Gate 1 — D1 engine.** Fixed 3/4 camera with spring follow, procedural chamfered geometry, HDR + depth/normal/ID edge pass, thresholded bloom and ACES tonemap. `WASD` drives a test obelisk through a showroom scene; `R` replays the room-entry settle; `F5` reloads shaders. Gameplay, lighting and shadows are the next stage.
+
+```powershell
+python main.py --selftest   # renders 90 frames, prints scene_mean / edge_coverage / ms_per_frame
+```
 
 ## Documentation
 

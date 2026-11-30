@@ -1,1 +1,203 @@
-"""Owner D2. Stub only. See PLAN.md for the exact acceptance test."""
+"""Render pipeline: geometry -> edge -> bloom -> ACES composite.
+
+Owner: D1 Engine. D2 will replace the flat lighting with the shadow lightmap;
+the pass structure here is already the final one.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import glm
+from OpenGL import GL
+
+from lightbender import config
+from lightbender.engine.fbo import ColorTarget, SceneTarget
+from lightbender.engine.gl import hex_rgb
+from lightbender.engine.mesh import ScreenQuad
+from lightbender.engine.shader import Shader
+
+
+@dataclass(slots=True)
+class Instance:
+    """One draw submission. `mode=1` means the floor grid shader path."""
+
+    mesh: object
+    model: glm.mat4
+    color: tuple[float, float, float]
+    emissive: float = 0.0
+    rim: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    id: float = 0.0
+    mode: int = 0
+
+
+class Renderer:
+    def __init__(self, width: int, height: int) -> None:
+        self.width = max(1, width)
+        self.height = max(1, height)
+
+        self.scene = SceneTarget(self.width, self.height)
+        self.edge = ColorTarget(
+            self.width, self.height, GL.GL_R8, GL.GL_RED, GL.GL_UNSIGNED_BYTE, GL.GL_NEAREST
+        )
+        self.bloom_a = ColorTarget(self.width // 2, self.height // 2)
+        self.bloom_b = ColorTarget(self.width // 2, self.height // 2)
+        self.quad = ScreenQuad()
+
+        shader_dir = config.SHADER_DIR / "core"
+        self.sh_geometry = Shader(shader_dir / "geometry.vert", shader_dir / "geometry.frag")
+        self.sh_edge = Shader(shader_dir / "fullscreen.vert", shader_dir / "edge.frag")
+        self.sh_threshold = Shader(shader_dir / "fullscreen.vert", shader_dir / "bloom_threshold.frag")
+        self.sh_blur = Shader(shader_dir / "fullscreen.vert", shader_dir / "blur.frag")
+        self.sh_composite = Shader(shader_dir / "fullscreen.vert", shader_dir / "composite.frag")
+
+        self.near = 0.1
+        self.far = 120.0
+
+        # Palette (linear light). Tuned by eye against the locked reference.
+        self.light_dir = glm.normalize(glm.vec3(-0.45, 0.9, 0.35))
+        self.light_color = glm.vec3(1.15, 0.95, 0.72)
+        self.fill_dir = glm.normalize(glm.vec3(0.7, 0.25, -0.6))
+        self.fill_color = glm.vec3(0.28, 0.38, 0.85)
+        self.floor_color = glm.vec3(*hex_rgb("#0B0E16"))
+        self.grid_color = glm.vec3(*hex_rgb("#1B2430"))
+        self.fog_color = glm.vec3(*hex_rgb("#070A0F"))
+        self.fog_density = 0.0075
+        self.grid_scale = 1.0
+
+    # -- lifecycle -----------------------------------------------------------
+    def reload_shaders(self) -> None:
+        """Recompile every program from disk. Bound to F5 in the harness."""
+        for shader in (
+            self.sh_geometry,
+            self.sh_edge,
+            self.sh_threshold,
+            self.sh_blur,
+            self.sh_composite,
+        ):
+            shader.reload()
+
+    def resize(self, width: int, height: int) -> None:
+        width, height = max(1, width), max(1, height)
+        if (width, height) == (self.width, self.height):
+            return
+        self.width, self.height = width, height
+        self.scene.resize(width, height)
+        self.edge.resize(width, height)
+        self.bloom_a.resize(width // 2, height // 2)
+        self.bloom_b.resize(width // 2, height // 2)
+
+    # -- helpers -------------------------------------------------------------
+    @staticmethod
+    def _bind_texture(unit: int, texture: int) -> None:
+        GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+
+    # -- frame ---------------------------------------------------------------
+    def draw(self, instances: list[Instance], camera) -> None:
+        view = camera.view()
+        projection = camera.projection(self.width / self.height)
+        eye = camera.eye()
+
+        # 1. geometry -> HDR colour + normal/ID + depth
+        self.scene.bind()
+        GL.glClearColor(0.012, 0.016, 0.025, 1.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+        GL.glEnable(GL.GL_DEPTH_TEST)
+        GL.glDepthFunc(GL.GL_LEQUAL)
+        GL.glEnable(GL.GL_CULL_FACE)
+        GL.glCullFace(GL.GL_BACK)
+        GL.glFrontFace(GL.GL_CCW)
+
+        shader = self.sh_geometry
+        shader.use()
+        shader.set_mat4("uView", view)
+        shader.set_mat4("uProj", projection)
+        shader.set_vec3("uLightDir", self.light_dir)
+        shader.set_vec3("uLightColor", self.light_color)
+        shader.set_vec3("uFillDir", self.fill_dir)
+        shader.set_vec3("uFillColor", self.fill_color)
+        shader.set_vec3("uCameraPos", eye)
+        shader.set_vec3("uFloorColor", self.floor_color)
+        shader.set_vec3("uGridColor", self.grid_color)
+        shader.set_float("uGridScale", self.grid_scale)
+        shader.set_vec3("uFogColor", self.fog_color)
+        shader.set_float("uFogDensity", self.fog_density)
+
+        for instance in instances:
+            shader.set_mat4("uModel", instance.model)
+            shader.set_vec3("uBaseColor", instance.color)
+            shader.set_vec3("uRimColor", instance.rim)
+            shader.set_float("uEmissive", instance.emissive)
+            shader.set_float("uId", instance.id)
+            shader.set_int("uMode", instance.mode)
+            instance.mesh.draw()
+
+        GL.glDisable(GL.GL_DEPTH_TEST)
+        GL.glDisable(GL.GL_CULL_FACE)
+
+        # 2. edge mask
+        self.edge.bind()
+        GL.glClearColor(0.0, 0.0, 0.0, 1.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        shader = self.sh_edge
+        shader.use()
+        self._bind_texture(0, self.scene.depth)
+        shader.set_int("uDepth", 0)
+        self._bind_texture(1, self.scene.normal_id)
+        shader.set_int("uNormalId", 1)
+        shader.set_vec2("uResolution", (self.width, self.height))
+        shader.set_float("uNear", self.near)
+        shader.set_float("uFar", self.far)
+        shader.set_float("uThickness", 1.0)
+        self.quad.draw()
+
+        # 3. bloom: threshold + separable blur
+        self.bloom_a.bind()
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        shader = self.sh_threshold
+        shader.use()
+        self._bind_texture(0, self.scene.color)
+        shader.set_int("uColor", 0)
+        shader.set_float("uThreshold", 1.0)
+        shader.set_float("uKnee", 0.8)
+        self.quad.draw()
+
+        texel = (1.0 / self.bloom_a.width, 1.0 / self.bloom_a.height)
+        self.bloom_b.bind()
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        shader = self.sh_blur
+        shader.use()
+        self._bind_texture(0, self.bloom_a.color)
+        shader.set_int("uColor", 0)
+        shader.set_vec2("uTexel", texel)
+        shader.set_vec2("uDirection", (1.0, 0.0))
+        self.quad.draw()
+
+        self.bloom_a.bind()
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        self._bind_texture(0, self.bloom_b.color)
+        shader.set_int("uColor", 0)
+        shader.set_vec2("uDirection", (0.0, 1.0))
+        self.quad.draw()
+
+        # 4. composite -> default framebuffer
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
+        GL.glViewport(0, 0, self.width, self.height)
+        GL.glClearColor(0.0, 0.0, 0.0, 1.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        shader = self.sh_composite
+        shader.use()
+        self._bind_texture(0, self.scene.color)
+        shader.set_int("uColor", 0)
+        self._bind_texture(1, self.edge.color)
+        shader.set_int("uEdge", 1)
+        self._bind_texture(2, self.bloom_a.color)
+        shader.set_int("uBloom", 2)
+        shader.set_float("uExposure", 1.05)
+        shader.set_float("uBloomStrength", 0.22)
+        shader.set_float("uEdgeStrength", 0.8)
+        shader.set_float("uVignette", 0.55)
+        shader.set_vec3("uTint", (1.02, 0.98, 1.06))
+        self.quad.draw()
+
+        GL.glEnable(GL.GL_DEPTH_TEST)

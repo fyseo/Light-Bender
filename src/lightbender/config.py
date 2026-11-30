@@ -1,6 +1,12 @@
 """Locked tuning constants. Owner: D0 Manager. Do not edit from a department."""
 from __future__ import annotations
 
+from pathlib import Path
+
+# --- Paths ------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parents[2]
+SHADER_DIR = ROOT / "shaders"
+
 # --- Window -----------------------------------------------------------------
 WINDOW_WIDTH = 1600
 WINDOW_HEIGHT = 900
