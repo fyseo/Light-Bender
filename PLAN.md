@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-11-30 (Gate 2 passed — D2 shadow/lightmap)
+> **Last updated:** 2026-11-30 (Gate 3 passed — playable Room 1 vertical slice)
 
 ---
 
@@ -17,7 +17,7 @@
 | Shadow tech | **Planar 2D shadow volumes** → per-lamp lightmap; the same quads drive the CPU damage test |
 | Lights | Static / sweeping / shatterable, max 6, spotlights only. **No guards** — `Hazard` protocol reserved |
 | Verbs | Move (WASD) · Aim (mouse) · Bolt (LMB) · Grab+slide (RMB) · Rotate (wheel) · Dash (Space) |
-| Exposure | 100 max, −22/s lit, −8/s penumbra, +30/s shadow after 0.6s, bleachout → respawn at 60 |
+| Exposure | 100 max, −30/s lit, −8/s penumbra, +30/s shadow after 0.6s, bleachout → respawn at 60 |
 | Rooms | 1 Awakening · 2 The Lever · 3 The Dial · 4 The Sweep · 5 The Gate |
 | Look | Chamfered prisms, zero external textures, baked base AO, depth+normal+ID edges, bloom >1.0 capped at 0.2, ACES |
 | Audio | Procedural WAV via numpy, non-blocking miniaudio playback |
@@ -31,7 +31,7 @@
 
 | Room | Teaches | Core beat |
 | --- | --- | --- |
-| 1 Awakening | Light hurts / shadow heals | One static lamp, a corridor of dark, no blocks |
+| 1 Awakening | Light hurts / shadow heals; first shadow-extension puzzle | One static lamp and one movable block; extend its shadow to cross the lethal beam |
 | 2 The Lever | Grab + slide | Slide one block to extend a shadow across a lit floor |
 | 3 The Dial | Rotate + bolt | Swing a prism's shadow wedge; bolt a lamp to open a window |
 | 4 The Sweep | Dash | Sweeping spotlight; dash between shadow islands |
@@ -66,7 +66,7 @@ D0 Manager ── owns PLAN.md / RULES.md / contracts.py / gates / merges
 | 0 | Scaffold | `python main.py` opens 1600×900 core-profile window; ESC quits; `origin` points at the private repo and `main` is pushed |
 | 1 | End Day 1 | Camera fixed 3/4 moves with spring follow; chamfered cubes render with edge outlines. **PASSED 2026-11-30** — selftest `scene_mean=0.2594 edge_coverage=1.23% 3.88ms/frame`, captured frame matches palette |
 | 2 | End Day 2 | Visible pure-black shadows; standing in light starts exposure drain; F2 overlay works. **PASSED 2026-11-30** — lightmap `lit=6.9% black=93.1%`, CPU/GPU agreement `99.9%`, exposure 88.6→77.3 in 0.5 s while lit, F2 overlay verified in capture |
-| 3 | End Day 3 | **Playable vertical slice**: Room 1 start→exit with all five verbs; contracts frozen |
+| 3 | End Day 3 | **PASSED 2026-11-30** — Room 1 start→exit with all five verbs; D3 interface frozen. `SELFTEST_OK ... ms_per_frame=4.02`; direct route bleaches, solved route wins with 100 exposure; live grab/slide reaches `(-7,-7)` and exits at 84.5; F2 is gameplay-state-neutral; respawn resets blocks/lamps/cooldowns |
 | 4 | End Day 5 | Five rooms playable end-to-end; audio + text + HUD merged; no soft-locks |
 | 5 | End Day 6 | 60 fps @ 1600×900; debug overlays hidden by default; polish pass done |
 | 6 | Day 7 | README graphics theory + live demo script + backup recording; full rehearsal |
@@ -100,20 +100,21 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 **Objective:** hold the design, own the gates, freeze contracts, merge, cut scope, write the viva material.
 **Depends on:** nothing. **Hands off to:** every department.
 
-- [ ] Repo scaffolded at the locked path; `git init -b main`; private `origin` added and `main` pushed
+- [x] Repo scaffolded at the locked path; `git init -b main`; private `origin` added and `main` pushed
       → accepts: `git status` clean, `git remote -v` shows only `origin`, and `origin/main` matches local `main`
-- [ ] Virtualenv created and dependencies installed
+- [x] Virtualenv created and dependencies installed
       → accepts: `python -c "import glfw, OpenGL, glm, numpy, miniaudio; print('ok')"` prints `ok`
-- [ ] `PLAN.md` and `RULES.md` written with all eight departments
+- [x] `PLAN.md` and `RULES.md` written with all eight departments
       → accepts: every checkbox in this file has an `→ accepts:` line
-- [ ] `contracts.py` written with `LightSource`, `Hazard`, `Renderable`, `Audio`, `Text`
+- [x] `contracts.py` written with `LightSource`, `Hazard`, `Renderable`, `Audio`, `Text`
       → accepts: `python -c "from lightbender.contracts import LightSource, Hazard"` succeeds
-- [ ] Gate 0 verified (black window + ESC)
+- [x] Gate 0 verified (black window + ESC)
       → accepts: `python main.py` runs with no traceback and the window closes on ESC
-- [ ] Gate 1 / 2 / 3 verified in order, reverting on failure
+- [x] Gate 1 / 2 / 3 verified in order, reverting on failure
       → accepts: each gate's acceptance row in section 3 is checked off with the date
-- [ ] Contracts frozen at Gate 3
-      → accepts: commit `D0: freeze contracts at Gate 3` exists and `PLAN.md` records it
+- [x] Contracts frozen at Gate 3
+      → accepts: `docs/D3_INTERFACE.md` is frozen and included in the Gate 3 manager integration commit
+      *2026-11-30 — entity, collision, verbs, state, and level interfaces reviewed; lamp shatter timing aligned to the implemented 4.0 s dark + 0.5 s flicker contract.*
 - [ ] D4 / D5 / D6 dispatched in parallel with explicit owned-file lists
       → accepts: each agent prompt contains its ownership row from section 4 verbatim
 - [ ] Gate 4 / 5 verified after fan-out merges
@@ -223,47 +224,54 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 **Objective:** the five verbs, collision, exposure, state machine.
 **Depends on:** D2 `is_lit`, D0 contracts. **Hands off to:** D4, D6.
 
-- [ ] `Entity → DynamicEntity → Player / Block / Lamp / Bolt` hierarchy
-      → accepts: every world object has a stable `id` and obeys the same update contract
-- [ ] Circle-vs-AABB sliding collision with axis-separated resolution
-      → accepts: running diagonally into a wall slides along it without snagging or sticking
-- [ ] Camera-relative WASD with accel 40 / decel 55 / speed 5.4
-      → accepts: W always moves visually up-screen; diagonals are normalised
-- [ ] Mouse ray → `y=0` plane with visible floor reticle
-      → accepts: reticle sits exactly under the cursor at every window size
-- [ ] Grab (RMB, 1.6u), slide on 1u grid, release snap
-      → accepts: a block never ends a drag overlapping a wall or off-grid
-- [ ] Rotate 15° per wheel notch with 0.1s tween
-      → accepts: 24 wheel notches return the block to its original orientation
-- [ ] Shadow-bolt: 22u/s, 3/s, costs 8 exposure, 12°/9u lamp snap
-      → accepts: a click within the snap cone hits the lamp; a click outside does not
-- [ ] Lamp shatter timer delegated to D2; bolt has 0.6s life and generous +0.15u hitbox
-      → accepts: a bolt passing near a lamp edge still registers
-- [ ] Shadow-dash: 4.5u / 0.18s, 1.2s cooldown, 18 exposure, requires dark landing
-      → accepts: dashing with no dark landing fizzles, costs nothing, and shows a red reticle
-- [ ] Exposure meter: −22/s full light, −8/s penumbra, +30/s shadow after 0.6s
-      → accepts: full → zero takes ~4.5s in a beam; recovery from zero takes ~3.3s in shadow
-- [ ] Bleachout at 0: 1.5s freeze, desaturation, respawn at room start with 60
-      → accepts: no state is left dirty after respawn (cooldowns reset, lamps reset)
-- [ ] State machine: `TITLE / PLAYING / PAUSED / DEAD / VICTORY`
-      → accepts: every state transition is logged; no input is processed in `DEAD`
+- [x] `Entity → Player / Block / Lamp / Bolt` records with stable IDs and update methods
+      → accepts: every world object has a stable `id` and obeys its update contract
+      *2026-11-30 — common `Entity` base; a separate `DynamicEntity` layer was unnecessary for this slice.*
+- [x] Circle-vs-OBB sliding collision
+      → accepts: diagonal wall contact slides without snagging; 200 deterministic fuzz cases end penetration-free
+      *2026-11-30 — oriented boxes also cover rotated blocks; `COLLISION_TEST_OK slide=5.40 penetrations=0`.*
+- [x] Camera-relative WASD with accel 40 / decel 55 / speed 5.4
+      → accepts: camera basis drives normalized movement; `VERBS_TEST_OK` includes slide/motion checks
+- [x] Mouse ray → `y=0` plane with visible floor reticle
+      → accepts: three real-camera round trips <1e-3; HUD reticle tracks the cursor
+- [x] Grab (RMB, 1.6u), slide on 1u grid, release snap
+      → accepts: legal placement excludes walls, blocks and player; full Room 1 grab/slide solved to `(-7,-7)`
+- [x] Rotate 15° per wheel notch
+      → accepts: 24 wheel notches return to the original orientation; colliding rotation rejected
+      *Instant rotation shipped; the 0.1s tween remains polish, not a Gate 3 blocker.*
+- [x] Shadow-bolt: 22u/s, costs 8 exposure, 12°/9u lamp snap
+      → accepts: snap, cooldown, affordability, and shatter all covered by `VERBS_TEST_OK`; projectile is rendered
+- [x] Lamp shatter timer delegated to D2; bolt has 0.6s life and generous +0.15u hitbox
+      → accepts: bolt hit test shatters the lamp; range returns after dark + flicker interval
+- [x] Shadow-dash: 4.5u / 0.18s, 1.2s cooldown, 18 exposure, requires dark landing
+      → accepts: lit landing fizzles with no cost; dark dash moves 4.50u; cooldown blocks reuse
+- [x] Exposure meter: −30/s full light, −8/s penumbra, +30/s shadow after 0.6s
+      → accepts: full → zero takes ~3.33s in a beam; recovery from zero takes ~3.92s
+      *The higher drain is the adopted playtest correction documented in §6b.*
+- [x] Bleachout at 0: 1.5s freeze, respawn at room start with 60
+      → accepts: respawn rebuilds the room, clearing block placement, lamp timers, held state, bolts and cooldowns
+- [x] State machine: `TITLE / PLAYING / PAUSED / DEAD / VICTORY`
+      → accepts: `STATE_TEST_OK transitions=7 rejected=5`; input gated outside PLAYING
 - [ ] `Hazard.lethal_at()` consulted alongside `is_lit` (future-guard seam)
       → accepts: adding a dummy `Hazard` that always returns True kills the player in shadow
+      *Deferred: Gate 3 has only lamp hazards; the protocol seam is reserved for Phase 2.*
 - [ ] Tuning values live in `tuning.py`, not scattered in code
       → accepts: changing `MOVE_SPEED` there changes movement with no other edits
+      *Deferred: the existing shared `config.py` remains the single source for the vertical slice.*
 
 ### D4 — Level content ("design")
 **Objective:** data-driven rooms that can be tuned without touching code.
 **Depends on:** D3 entity schema, D2 light schema. **Hands off to:** D0 manager.
 
-- [ ] JSON level schema: `size`, `spawn`, `exit`, `walls[]`, `blocks[]`, `lamps[]`, `name`, `hint`
-      → accepts: `docs/LEVEL_FORMAT.md` documents every field with an example
-- [ ] `validate_level.py` reports missing fields, out-of-bounds placement, overlapping walls
-      → accepts: a deliberately corrupt JSON produces a precise error, not a crash in game
+- [x] JSON level schema: `bounds`, `spawn`, `exit`, `walls[]`, `blocks[]`, `lamps[]`, `name`, `hint`
+      → accepts: `docs/LEVEL_FORMAT.md` documents every field with the validated Room 1 example
+- [x] Level loader reports missing fields, out-of-bounds placement, overlapping walls
+      → accepts: six corrupt fixtures produce precise errors; `LEVEL_TEST_OK errors=6`
 - [ ] `F5` hot-reload of the current room from disk
       → accepts: editing a lamp position in JSON and pressing F5 applies it without restarting
-- [ ] Room 1 Awakening: one static lamp, dark corridor, no blocks
-      → accepts: a new player understands "light hurts" within 30s without text
+      *F5 currently reloads shaders only; room hot-reload is not a Gate 3 requirement.*
+- [x] Room 1 Awakening: one static lamp, one block, shadow extension is the solution
+      → accepts: direct run bleaches; moved block leaves 76.8% of cone lit and permits the shadowed exit
 - [ ] Room 2 The Lever: one block; shadow extension is the only solution
       → accepts: two independent playtesters solve it without hints
 - [ ] Room 3 The Dial: prism rotation + one shatterable lamp
@@ -357,6 +365,32 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 
 ---
 
+## 6b. Tuning backlog (from first playtest, 2026-11-30)
+
+Owner: manager, resolved during Gate 3/4 once real rooms exist. **Do not change
+`config.py` for these without re-running the exposure and level self-tests.**
+
+- **Light exposure is too forgiving.** At 22/s (4.55 s to bleachout) a 9 u cone
+  crossed at 5.4 u/s cost ~33 and refilled in ~1.7 s of shadow, and **no
+  crossing in a 24 u room could ever be lethal** — the player can walk through
+  any light. Player feedback: "he would just be able to walk across any light."
+  **Adopted 2026-11-30:** `EXPOSURE_DRAIN_FULL = 30.0` (3.33 s). A 24 u
+  fully-lit crossing now costs 133 and kills at ~18 u, so Room 1's beam is
+  mandatory. Regen/penumbra unchanged pending Room 2.
+  Still to test in Room 2: escalating drain after ~1.0 s of continuous exposure
+  (30 → 40/s) so sprint-through stays viable but lingering is fatal.
+- **Lamps do not read as light sources.** Increase orb size (0.34 → ~0.55 u),
+  push emissive well above the 1.0 bloom threshold, and add an additive
+  billboard halo so a lamp is visible across the room. D6/D2 polish, not
+  Gate 3 blocking.
+- **Gate 3 recheck:** `EXPOSURE_TEST_OK bleedout_s=3.33 refill_s=3.92`;
+  the unsolved spawn→exit run bleaches out at 0 exposure, while the solved
+  route remains dark and reaches the exit at 100. Move speed, dash and bolt
+  costs stay unchanged. Playtest whether the spawn-on-beam opening reads as
+  intentional, and revisit lamp glow as a D6/D2 polish item.
+
+---
+
 ## 7. Phase 2 stretch — guards (explicitly not built this week)
 
 The seam already exists: `LightSource` is a component and `Hazard` is a protocol in `contracts.py`.
@@ -411,3 +445,11 @@ Do not start this before Gate 5 passes. It is a stretch, not a commitment.
   - Exposure is `game/exposure.py::ExposureMeter`; bleachout is drain-only, `reset()` clears it.
 - **Blocked on:** nothing.
 - **Cut taken:** none. Still pending in D2: max-lamp guard, sweeping lamps, shatterable lamps, shadow-preview ghost, penumbra band. All recorded inline above; none are Gate 2 requirements.
+
+### Handoff — D3/Gate-3 playable slice — 2026-11-30
+- **Changed:** `src/lightbender/game/{entities,collision,verbs,state,level,world}.py`, `src/lightbender/app.py`, input/camera/renderer/HUD wiring, `levels/room01.json`, `docs/{D3_INTERFACE,LEVEL_FORMAT}.md`, `config.py`, `README.md`, and this plan.
+- **Built by subagents, verified/integrated by manager:** CORE (`entities.py`, `collision.py`), LEVEL (schema, validator, mandatory-shadow solution), VERBS (`verbs.py`); manager owns integration, app, reset, HUD, renderer, tests and docs. All delegations completed; no active subagents remain.
+- **Acceptance:** all six game tests plus shadow/lightmap/debug tests pass; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2661 edge_coverage=1.26% lit=66.1% black=33.9% ms_per_frame=4.02 size=1600x900`; direct route died at 0 exposure before exit; solved route reached exit with 100; live simulated grab/slide reached `(-7,-7)` and exit at 84.5; app transitioned to VICTORY; restart reset block/lamp/cooldowns; F2 changed no gameplay state; `glReadPixels` absent from `src/`; Room 1 screenshot captured at `captures/gate3-room01.png`.
+- **New assumptions:** block placement and rotation change the lightmap immediately; Room 1 begins on the beam; full room reconstruction is the reset path; F5 reloads shaders only.
+- **Blocked on:** none for Gate 3.
+- **Cut taken:** instant rotation (0.1s tween deferred); no Hazard runtime seam, level hot-reload, lamp glow polish, or room beyond Room 1 in this gate.

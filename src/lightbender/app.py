@@ -1,11 +1,11 @@
-"""Gate 2 showroom: light is lethal, shadow is safe.
+"""Gate 3: the playable Room 1 slice.
 
-Temporary harness, not gameplay. It proves the D2 lightmap, the CPU shadow
-truth and the exposure meter work together. D3 replaces this with the real
-game manager.
+Light is lethal, shadow is shelter, and the floor is the puzzle. The player
+must slide the room's block into the beam before the corridor is survivable.
 
-Controls: WASD move, R replay room-entry settle, F2 toggle shadow debug,
-F5 reload shaders, ESC quit. Stand in a lit pool to watch exposure drain.
+Controls: WASD move, mouse aim, LMB bolt, RMB grab/slide (wheel rotates while
+holding), Space dash, R restart room, F2 shadow overlay, F5 reload shaders,
+ESC quit.
 """
 from __future__ import annotations
 
@@ -23,11 +23,23 @@ from lightbender.engine.camera import Camera
 from lightbender.engine.gl import hex_rgb, install_debug_callback
 from lightbender.engine.mesh import make_chamfered_box, make_floor, make_pillar
 from lightbender.engine.window import create_window
-from lightbender.game.exposure import ExposureMeter
+from lightbender.game.level import load_room
+from lightbender.game.state import GameState, StateMachine
+from lightbender.game.verbs import (
+    aim_point,
+    release_grab,
+    step_player,
+    try_bolt,
+    try_dash,
+    try_grab,
+    try_rotate,
+    update_bolts,
+    update_grab,
+)
+from lightbender.game.world import World
 from lightbender.render.renderer import Instance, Renderer
-from lightbender.render.shadow_volume import Cone, is_lit, lit_count
 
-try:  # D7 overlay is optional while it is being built.
+try:  # D7 overlay is optional if it is ever removed.
     from lightbender.render.debug_draw import DebugLines, shadow_debug_lines
 
     HAS_DEBUG_DRAW = True
@@ -36,20 +48,13 @@ except Exception:  # pragma: no cover - graceful degradation
     DebugLines = None  # type: ignore[assignment]
     shadow_debug_lines = None  # type: ignore[assignment]
 
-SLATE = hex_rgb("#1B2430")
-SLATE_DARK = hex_rgb("#111722")
 CYAN = hex_rgb("#35F0FF")
 VIOLET = hex_rgb("#9A6BFF")
 AMBER = hex_rgb("#FFB35C")
 HOT = hex_rgb("#FF7A2F")
-
-MOVE_LIMIT = 11.5
-WORLD_BOUNDS = (-13.0, 13.0, -13.0, 13.0)
-
-
-def _rect(x0: float, x1: float, z0: float, z1: float) -> list[tuple[float, float]]:
-    """CCW footprint of an axis-aligned block."""
-    return [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+SLATE = hex_rgb("#1B2430")
+SLATE_DARK = hex_rgb("#111722")
+EXIT_CYAN = hex_rgb("#7DF9FF")
 
 
 class App:
@@ -62,191 +67,316 @@ class App:
         self.renderer = Renderer(width, height)
         self.camera = Camera()
 
+        self.room_path = config.ROOT / "levels" / "room01.json"
+        self.room = load_room(self.room_path)
+        self.world = World(self.room)
+        self.state = StateMachine()
+        self.state.transition(GameState.PLAYING)
+
         self.time = 0.0
-        self.decor_angle = 0.0
-        self.spawn = glm.vec3(0.0, 0.85, 0.0)
-        self.player_pos = glm.vec3(self.spawn)
-        self.player_vel = glm.vec3(0.0)
-        self.facing = 0.0
-
-        self._build_scene()
-
-        # --- D2 lighting environment -------------------------------------
-        self.cones = [
-            Cone((5.0, -4.0), (-1.0, 1.0), 50.0, 9.0),
-            Cone((-5.5, 4.5), (1.0, -1.0), 50.0, 9.0),
-            Cone((0.5, -6.5), (0.0, 1.0), 60.0, 9.0),
-        ]
-        self.casters = [
-            _rect(-3.9, -2.1, 1.1, 2.9),
-            _rect(2.5, 3.9, -1.9, -0.5),
-            _rect(0.2, 2.8, 3.4, 4.6),
-            _rect(-3.1, -2.1, -4.5, -3.5),
-        ]
-        self.renderer.enable_lighting(WORLD_BOUNDS)
-        self.renderer.set_light_environment(self.cones, self.casters, ambient=0.0)
-
-        # --- exposure + debug state --------------------------------------
-        self.meter = ExposureMeter()
         self.debug = False
         self.debug_lines = DebugLines(4096) if HAS_DEBUG_DRAW else None
-        self._log_timer = 0.0
-        self._warn = 0.0
+        self._grabbing = False
+        self._bolt_flash = 0.0
 
-        self.camera.snap_to(glm.vec3(0.0, 0.9, 0.0))
+        self.renderer.enable_lighting(self.room.bounds)
+        self._sync_lighting(force=True)
+        self._build_scene()
+
+        self.camera.snap_to(self._focus())
         self.camera.begin_settle(1.2)
 
     # -- scene ---------------------------------------------------------------
+    def _focus(self) -> glm.vec3:
+        return glm.vec3(self.world.player.pos.x, 0.9, self.world.player.pos.z)
+
     def _build_scene(self) -> None:
-        self.floor = Instance(make_floor(26.0), glm.mat4(1.0), (1.0, 1.0, 1.0), mode=1, id=0.0)
-        self.player = Instance(
+        span = self.room.bounds[1] - self.room.bounds[0] + 2.0
+        self.floor = Instance(
+            make_floor(span), glm.mat4(1.0), (1.0, 1.0, 1.0), mode=1, id=0.0
+        )
+        self.player_mesh = Instance(
             make_pillar(0.34, 1.7, 6),
             glm.mat4(1.0),
             CYAN,
-            emissive=0.7,
+            emissive=0.6,
             rim=CYAN,
-            id=1.0,
+            id=900.0,
         )
-        self.decor = Instance(
-            make_chamfered_box(0.5, 1.6, 0.5, 0.05),
-            glm.mat4(1.0),
-            VIOLET,
-            emissive=1.6,
-            rim=VIOLET,
-            id=20.0,
-        )
+        self.bolt_mesh = make_pillar(0.07, 0.16, 6)
 
-        statics: list[Instance] = []
-        next_id = 2.0
-
-        def box(w, h, d, x, y, z, color=SLATE, emissive=0.0, rim=(0.0, 0.0, 0.0)):
-            nonlocal next_id
-            statics.append(
+        self.wall_instances: list[Instance] = []
+        for index, wall in enumerate(self.room.walls):
+            self.wall_instances.append(
                 Instance(
-                    make_chamfered_box(w, h, d, 0.06),
-                    glm.translate(glm.mat4(1.0), glm.vec3(x, y, z)),
-                    color,
-                    emissive=emissive,
-                    rim=rim,
-                    id=next_id,
+                    make_chamfered_box(wall.w, wall.h, wall.d, 0.05),
+                    glm.translate(glm.mat4(1.0), glm.vec3(wall.x, wall.h * 0.5, wall.z)),
+                    SLATE,
+                    id=10.0 + index,
                 )
             )
-            next_id += 1.0
 
-        def tower(radius, height, x, z, color=SLATE_DARK):
-            nonlocal next_id
-            statics.append(
+        self.block_instances: list[Instance] = []
+        for block in self.world.blocks:
+            self.block_instances.append(
                 Instance(
-                    make_pillar(radius, height, 6),
-                    glm.translate(glm.mat4(1.0), glm.vec3(x, height * 0.5, z)),
-                    color,
-                    id=next_id,
+                    make_chamfered_box(block.size[0], 1.0, block.size[1], 0.06),
+                    glm.mat4(1.0),
+                    VIOLET,
+                    emissive=0.10,
+                    rim=VIOLET,
+                    id=200.0 + block.id,
                 )
             )
-            next_id += 1.0
 
-        # Play-space blocks (footprints mirrored in App.casters)
-        box(1.8, 1.1, 1.8, -3.0, 0.55, 2.0)
-        box(1.4, 2.4, 1.4, 3.2, 1.2, -1.2)
-        box(2.6, 0.7, 1.2, 1.5, 0.35, 4.0)
-        box(1.0, 3.2, 1.0, -2.6, 1.6, -4.0)
+        self.lamp_poles: list[Instance] = []
+        self.lamp_orbs: list[Instance] = []
+        for lamp in self.world.lamps:
+            self.lamp_poles.append(
+                Instance(
+                    make_pillar(0.07, 2.2, 6),
+                    glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 1.1, lamp.pos.z)),
+                    SLATE_DARK,
+                    id=300.0 + lamp.id,
+                )
+            )
+            self.lamp_orbs.append(
+                Instance(
+                    make_pillar(0.22, 0.34, 8),
+                    glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 2.35, lamp.pos.z)),
+                    AMBER,
+                    emissive=4.0,
+                    rim=AMBER,
+                    id=400.0 + lamp.id,
+                )
+            )
 
-        # Amber lamps: pole + emissive orb
-        for x, z in ((5.0, -4.0), (-5.5, 4.5), (0.5, -6.5)):
-            tower(0.07, 2.2, x, z, color=SLATE_DARK)
-            box(0.34, 0.34, 0.34, x, 2.35, z, color=AMBER, emissive=3.2, rim=AMBER)
+        self.exit_disc = Instance(
+            make_pillar(self.room.exit.radius, 0.06, 24),
+            glm.translate(
+                glm.mat4(1.0), glm.vec3(self.room.exit.x, 0.03, self.room.exit.z)
+            ),
+            EXIT_CYAN,
+            emissive=1.4,
+            rim=EXIT_CYAN,
+            id=950.0,
+        )
 
-        # Backdrop towers (outside the play area; never occlude the floor)
-        tower(0.9, 6.0, -9.0, -9.0)
-        tower(1.2, 8.0, 9.5, -10.0)
-        box(3.0, 1.2, 3.0, -8.0, 0.6, 8.0, color=SLATE_DARK)
-
-        self.statics = statics
+    # -- lighting ------------------------------------------------------------
+    def _sync_lighting(self, force: bool = False) -> None:
+        changed = self.world.lights_changed()
+        if force or changed:
+            self.renderer.set_light_environment(
+                self.world.cones(), self.world.casters(), ambient=0.0
+            )
 
     # -- simulation ----------------------------------------------------------
+    def _restart(self, keep_state: bool = False) -> None:
+        # Rebuild from immutable room data so bleachout and manual restart both
+        # clear block placement, lamp timers, bolts, held state, and cooldowns.
+        self.world = World(self.room)
+        self.world.player.meter.reset(config.EXPOSURE_RESPAWN)
+        self._grabbing = False
+        self._sync_lighting(force=True)
+        self.camera.snap_to(self._focus())
+        if not keep_state:
+            self.state.transition(GameState.PLAYING)
+
     def _bleach(self) -> None:
-        self.player_pos = glm.vec3(self.spawn)
-        self.player_vel = glm.vec3(0.0)
-        self.meter.reset()
-        self._warn = 1.0
-        self.camera.snap_to(glm.vec3(self.spawn.x, 0.9, self.spawn.z))
-        print("[exposure] BLEACHOUT -> respawn at 60")
+        if self.state.state is not GameState.PLAYING:
+            return
+        self.state.transition(GameState.DEAD)
+        print("[exposure] BLEACHOUT")
 
     def update(self, dt: float) -> None:
         self.time += dt
-        self.decor_angle += dt * 0.7
+        self._bolt_flash = max(0.0, self._bolt_flash - dt * 2.0)
 
-        inp = self.input
-        x_axis = inp.axis(glfw.KEY_A, glfw.KEY_D)
-        z_axis = inp.axis(glfw.KEY_S, glfw.KEY_W)
+        if self.state.state is GameState.DEAD:
+            self.state.update(dt)
+            if self.state.dead_time >= 1.5:
+                self._restart(keep_state=True)
+                self.state.transition(GameState.PLAYING)
+                print("[exposure] respawn at 60")
+            self._update_camera(dt)
+            self.input.end_frame()
+            return
+
+        if self.state.state is GameState.VICTORY:
+            if self.input.pressed(glfw.KEY_R):
+                self._restart(keep_state=True)
+                self.state.transition(GameState.PLAYING)
+            self.input.end_frame()
+            return
+
+        if not self.state.accepts_input:
+            self.input.end_frame()
+            return
+
+        world = self.world
+        player = world.player
+        width, height = glfw.get_framebuffer_size(self.window)
+        aim = aim_point(self.camera, self.input.mouse, (width, height))
+
+        # --- movement ------------------------------------------------------
+        x_axis = self.input.axis(glfw.KEY_A, glfw.KEY_D)
+        z_axis = self.input.axis(glfw.KEY_S, glfw.KEY_W)
         move = self.camera.forward_xz() * z_axis + self.camera.right_xz() * x_axis
         if glm.length(move) > 1e-5:
             move = glm.normalize(move)
-            self.facing = math.atan2(move.x, move.z)
 
-        target = move * config.MOVE_SPEED
-        blend = 1.0 - math.exp(-12.0 * dt)
-        self.player_vel += (target - self.player_vel) * blend
-        self.player_pos += self.player_vel * dt
+        if self.input.pressed(glfw.KEY_SPACE):
+            direction = move if glm.length(move) > 0.1 else glm.vec3(
+                math.sin(player.facing), 0.0, math.cos(player.facing)
+            )
+            if not try_dash(world, direction):
+                self._bolt_flash = 1.0
+                print("[dash] fizzle: no dark landing")
 
-        self.player_pos.x = max(-MOVE_LIMIT, min(MOVE_LIMIT, self.player_pos.x))
-        self.player_pos.z = max(-MOVE_LIMIT, min(MOVE_LIMIT, self.player_pos.z))
+        step_player(world, dt, move)
 
-        self.camera.follow(glm.vec3(self.player_pos.x, 0.9, self.player_pos.z), self.player_vel, dt)
+        # --- interaction ---------------------------------------------------
+        if self.input.mouse_pressed(glfw.MOUSE_BUTTON_LEFT) and aim is not None:
+            bolt = try_bolt(world, aim)
+            if bolt is not None:
+                self._bolt_flash = 0.6
 
-        # --- exposure: light hurts, shadow heals (D2 truth -> D3 meter) ---
-        point = (float(self.player_pos.x), float(self.player_pos.z))
-        lamp_count = lit_count(point, self.cones, self.casters, WORLD_BOUNDS)
-        if self.meter.update(dt, lit=lamp_count > 0):
+        if self.input.mouse_pressed(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
+            if try_grab(world, aim) is not None:
+                self._grabbing = True
+
+        if self._grabbing:
+            if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
+                update_grab(world, aim, dt)
+            else:
+                release_grab(world)
+                self._grabbing = False
+
+        notches = int(round(self.input.scroll))
+        if notches and self._grabbing:
+            try_rotate(world, notches)
+
+        update_bolts(world, dt)
+
+        # --- lamps + lighting ----------------------------------------------
+        for lamp in world.lamps:
+            lamp.update(dt, world)
+        self._sync_lighting()
+
+        # --- exposure -------------------------------------------------------
+        lit = world.is_lit_at(player.pos.x, player.pos.z)
+        if player.meter.update(dt, lit=lit):
             self._bleach()
 
-        fraction = self.meter.fraction
+        fraction = player.meter.fraction
         danger = 1.0 - fraction
-        self.player.color = glm.mix(glm.vec3(*CYAN), glm.vec3(*HOT), danger * 0.85)
-        self.player.emissive = 0.55 + 0.9 * danger
-        # Screen warning only once exposure is genuinely low (<55%), so a lit
-        # but healthy frame is not permanently washed red.
+        self.player_mesh.color = tuple(
+            glm.mix(glm.vec3(*CYAN), glm.vec3(*HOT), danger * 0.85)
+        )
+        self.player_mesh.emissive = 0.55 + 0.9 * danger
+
         screen_warn = max(0.0, 1.0 - fraction / 0.55)
-        self._warn = max(self._warn - dt * 1.6, screen_warn * 0.5)
-        self.renderer.screen_warn = self._warn
+        self.renderer.screen_warn = max(0.0, screen_warn * 0.5)
+        self.renderer.hud_show = 1.0
+        self.renderer.hud_exposure = fraction
+        dash_ready = (
+            1.0
+            if player.dash_cooldown <= 0.0
+            else 1.0 - player.dash_cooldown / config.DASH_COOLDOWN
+        )
+        self.renderer.hud_dash = max(0.0, min(1.0, dash_ready))
+        self.renderer.reticle = (self.input.mouse[0], height - self.input.mouse[1])
+        self.renderer.reticle_blocked = 1.0 if (aim is not None and world.is_lit_at(*aim)) else 0.0
 
-        self._log_timer += dt
-        if self._log_timer >= 0.5:
-            self._log_timer = 0.0
-            print(f"[exposure] {self.meter.value:5.1f} lit={lamp_count} danger={danger:.2f}")
+        # --- exit -----------------------------------------------------------
+        if world.at_exit() and not lit:
+            self.state.transition(GameState.VICTORY)
+            print(f"[room] VICTORY in {self.room.name}")
 
-        if inp.pressed(glfw.KEY_R):
-            self.camera.begin_settle()
-        if inp.pressed(glfw.KEY_F2):
+        # --- meta keys ------------------------------------------------------
+        if self.input.pressed(glfw.KEY_R):
+            self._restart()
+        if self.input.pressed(glfw.KEY_F2):
             self.debug = not self.debug
-            print(f"[debug] shadow overlay {'ON' if self.debug else 'OFF'}")
-        if inp.pressed(glfw.KEY_F5):
+        if self.input.pressed(glfw.KEY_F5):
             self.renderer.reload_shaders()
             print("[shader] reloaded from disk")
 
+        self._update_camera(dt)
+        self.input.end_frame()
+
+    def _update_camera(self, dt: float) -> None:
+        player = self.world.player
+        self.camera.follow(
+            glm.vec3(player.pos.x, 0.9, player.pos.z), player.velocity, dt
+        )
+
     # -- drawing -------------------------------------------------------------
+    def _sync_visuals(self) -> None:
+        world = self.world
+        player = world.player
+        self.player_mesh.model = glm.translate(glm.mat4(1.0), player.pos) * glm.rotate(
+            player.facing, glm.vec3(0.0, 1.0, 0.0)
+        )
+
+        for instance, block in zip(self.block_instances, world.blocks):
+            instance.model = glm.translate(
+                glm.mat4(1.0), glm.vec3(block.pos.x, 0.5, block.pos.z)
+            ) * glm.rotate(block.angle, glm.vec3(0.0, 1.0, 0.0))
+
+        for orbit, lamp in zip(self.lamp_orbs, world.lamps):
+            if lamp.shatter_left > 0.0:
+                level = 0.10 if lamp.shatter_left > config.LAMP_FLICKER_TIME else 0.5
+                orbit.emissive = 0.15 + 0.5 * abs(
+                    math.sin(self.time * 40.0)
+                ) * level
+            else:
+                orbit.emissive = 3.6 + 0.5 * math.sin(self.time * 2.2)
+
+        pulse = 0.9 + 0.35 * math.sin(self.time * 2.6)
+        self.exit_disc.emissive = 1.1 + 0.5 * pulse + self._bolt_flash * 2.0
+        self.exit_disc.color = EXIT_CYAN
+
     def render(self, alpha: float) -> None:
         width, height = glfw.get_framebuffer_size(self.window)
         self.renderer.resize(width, height)
+        self._sync_visuals()
 
-        self.player.model = glm.translate(glm.mat4(1.0), self.player_pos) * glm.rotate(
-            self.facing, glm.vec3(0.0, 1.0, 0.0)
-        )
-        self.decor.model = glm.translate(glm.mat4(1.0), glm.vec3(3.8, 1.4, 2.5)) * glm.rotate(
-            self.decor_angle, glm.vec3(0.0, 1.0, 0.0)
-        )
-
-        instances = [self.floor, *self.statics, self.player, self.decor]
+        bolt_instances = [
+            Instance(
+                self.bolt_mesh,
+                glm.translate(
+                    glm.mat4(1.0),
+                    glm.vec3(bolt.pos.x, 0.02, bolt.pos.z),
+                ),
+                CYAN,
+                emissive=2.2,
+                rim=CYAN,
+                id=600.0 + bolt.id,
+            )
+            for bolt in self.world.bolts
+            if bolt.alive
+        ]
+        instances = [
+            self.floor,
+            *self.wall_instances,
+            *self.block_instances,
+            *self.lamp_poles,
+            *self.lamp_orbs,
+            self.exit_disc,
+            *bolt_instances,
+            self.player_mesh,
+        ]
         self.renderer.draw(instances, self.camera)
 
         if self.debug and self.debug_lines is not None and shadow_debug_lines is not None:
             self.debug_lines.clear()
-            for a, b, color in shadow_debug_lines(self.cones, self.casters, WORLD_BOUNDS):
+            for a, b, color in shadow_debug_lines(
+                self.world.cones(), self.world.casters(), self.room.bounds
+            ):
                 self.debug_lines.add(a, b, color)
             aspect = self.renderer.width / max(1, self.renderer.height)
             self.debug_lines.draw(self.camera.view(), self.camera.projection(aspect))
-
-        self.input.end_frame()
 
     # -- QA ------------------------------------------------------------------
     def selftest(self, frames: int = 120) -> None:
@@ -260,9 +390,7 @@ class App:
 
         width, height = self.renderer.width, self.renderer.height
 
-        # QA samples the HDR scene attachment directly. Deliberately not a
-        # framebuffer pixel read: gameplay truth must never depend on a
-        # readback (RULES B.10), and the same rule keeps tools simple to audit.
+        # QA reads the HDR attachment, never a framebuffer pixel (RULES B.10).
         GL.glBindTexture(GL.GL_TEXTURE_2D, self.renderer.scene.color)
         hdr = GL.glGetTexImage(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, GL.GL_FLOAT)
         hdr_pixels = np.frombuffer(hdr, dtype=np.float32) if isinstance(hdr, (bytes, bytearray)) else np.asarray(hdr, dtype=np.float32).ravel()
@@ -274,7 +402,6 @@ class App:
         edge_pixels = edge_pixels[: width * height]
         edge_coverage = float((edge_pixels > 24).sum()) / float(edge_pixels.size) if edge_pixels.size else 0.0
 
-        # Prove the lightmap has both lit and true-black regions.
         GL.glBindTexture(GL.GL_TEXTURE_2D, self.renderer.lightmap.texture)
         lm_raw = GL.glGetTexImage(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, GL.GL_FLOAT)
         lm = np.frombuffer(lm_raw, dtype=np.float32).reshape(-1, 4)[:, 0]

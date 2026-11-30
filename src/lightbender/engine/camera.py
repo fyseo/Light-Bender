@@ -67,6 +67,28 @@ class Camera:
     def eye(self) -> glm.vec3:
         return self.target + self.offset()
 
+    # -- picking -------------------------------------------------------------
+    def ray_from_ndc(self, ndc_x: float, ndc_y: float, aspect: float) -> tuple[glm.vec3, glm.vec3]:
+        """World-space (origin, unit direction) for a point in normalised device coords."""
+        inv = glm.inverse(self.projection(aspect) * self.view())
+        near = inv * glm.vec4(ndc_x, ndc_y, -1.0, 1.0)
+        far = inv * glm.vec4(ndc_x, ndc_y, 1.0, 1.0)
+        near /= near.w
+        far /= far.w
+        origin = glm.vec3(near)
+        direction = glm.vec3(far) - origin
+        return origin, glm.normalize(direction)
+
+    def ground_point(self, ndc_x: float, ndc_y: float, aspect: float) -> glm.vec3 | None:
+        """Intersect the picking ray with the y = 0 plane. None if it never does."""
+        origin, direction = self.ray_from_ndc(ndc_x, ndc_y, aspect)
+        if abs(direction.y) < 1e-6:
+            return None
+        t = -origin.y / direction.y
+        if t <= 0.0:
+            return None
+        return origin + direction * t
+
     def view(self) -> glm.mat4:
         return glm.lookAt(self.eye(), self.target, glm.vec3(0.0, 1.0, 0.0))
 

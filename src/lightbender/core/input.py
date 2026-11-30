@@ -13,6 +13,8 @@ class Input:
         self.window = window
         self._down: set[int] = set()
         self._pressed: set[int] = set()
+        self._mouse_down: set[int] = set()
+        self._mouse_pressed: set[int] = set()
         self.mouse: tuple[float, float] = glfw.get_cursor_pos(window)
         self.mouse_delta: tuple[float, float] = (0.0, 0.0)
         self.scroll: float = 0.0
@@ -20,6 +22,7 @@ class Input:
         glfw.set_key_callback(window, self._on_key)
         glfw.set_cursor_pos_callback(window, self._on_cursor)
         glfw.set_scroll_callback(window, self._on_scroll)
+        glfw.set_mouse_button_callback(window, self._on_mouse_button)
 
     # -- callbacks -----------------------------------------------------------
     def _on_key(self, window, key: int, scancode: int, action: int, mods: int) -> None:
@@ -41,6 +44,13 @@ class Input:
     def _on_scroll(self, window, dx: float, dy: float) -> None:
         self.scroll += dy
 
+    def _on_mouse_button(self, window, button: int, action: int, mods: int) -> None:
+        if action == glfw.PRESS:
+            self._mouse_down.add(button)
+            self._mouse_pressed.add(button)
+        elif action == glfw.RELEASE:
+            self._mouse_down.discard(button)
+
     # -- queries -------------------------------------------------------------
     def down(self, key: int) -> bool:
         return key in self._down
@@ -56,7 +66,21 @@ class Input:
             value -= 1.0
         return value
 
+    def mouse_down(self, button: int) -> bool:
+        return button in self._mouse_down
+
+    def mouse_pressed(self, button: int) -> bool:
+        return button in self._mouse_pressed
+
+    def mouse_ndc(self) -> tuple[float, float]:
+        """Cursor position in NDC, with +Y up so it matches the projection."""
+        width, height = glfw.get_window_size(self.window)
+        width = max(width, 1)
+        height = max(height, 1)
+        return (self.mouse[0] / width * 2.0 - 1.0, 1.0 - self.mouse[1] / height * 2.0)
+
     def end_frame(self) -> None:
         self._pressed.clear()
+        self._mouse_pressed.clear()
         self.mouse_delta = (0.0, 0.0)
         self.scroll = 0.0

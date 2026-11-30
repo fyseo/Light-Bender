@@ -75,6 +75,12 @@ class Renderer:
         self._cones: list = []
         self._casters: list = []
         self.screen_warn = 0.0
+        # HUD state, pushed by the game each frame. All procedural: no textures.
+        self.hud_show = 0.0
+        self.hud_exposure = 1.0
+        self.hud_dash = 1.0
+        self.reticle = (0.0, 0.0)
+        self.reticle_blocked = 0.0
 
     # -- lifecycle -----------------------------------------------------------
     def enable_lighting(self, bounds: tuple[float, float, float, float], size: int | None = None) -> None:
@@ -245,6 +251,12 @@ class Renderer:
         shader.set_float("uVignette", 0.55)
         shader.set_float("uWarn", self.screen_warn)
         shader.set_vec3("uTint", (1.02, 0.98, 1.06))
+        shader.set_vec2("uResolution", (float(self.width), float(self.height)))
+        shader.set_vec2("uMouse", self.reticle)
+        shader.set_float("uHudExposure", self.hud_exposure)
+        shader.set_float("uHudDash", self.hud_dash)
+        shader.set_float("uHudShow", self.hud_show)
+        shader.set_float("uReticleBlocked", self.reticle_blocked)
         self.quad.draw()
 
         GL.glEnable(GL.GL_DEPTH_TEST)

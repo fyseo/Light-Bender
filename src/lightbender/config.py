@@ -55,7 +55,10 @@ DASH_COST = 18.0
 
 # --- Exposure ---------------------------------------------------------------
 EXPOSURE_MAX = 100.0
-EXPOSURE_DRAIN_FULL = 22.0
+# 30/s => 3.33 s from full to bleachout. At 22/s (4.55 s) no crossing in a
+# 24x24 room could ever be lethal, so light stopped feeling dangerous in the
+# first playtest. Gate 3 room design assumes 30/s.
+EXPOSURE_DRAIN_FULL = 30.0
 EXPOSURE_DRAIN_PENUMBRA = 8.0
 EXPOSURE_REGEN = 30.0
 EXPOSURE_REGEN_DELAY = 0.6

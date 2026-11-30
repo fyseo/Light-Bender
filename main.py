@@ -1,10 +1,10 @@
 """Entry point for Light-Bender.
 
-Gate 2: shadow/light showroom. Fixed 3/4 camera, chamfered procedural geometry,
-HDR + edge + bloom + ACES pipeline, and planar shadow volumes baked into a
-world-XZ lightmap. WASD moves the cyan obelisk; standing in a lit pool drains
-exposure, shadow restores it. R replays the room-entry settle, F2 toggles the
-shadow debug overlay, F5 reloads shaders, ESC quits.
+Gate 3: playable Room 1. Fixed 3/4 camera, procedural geometry, HDR + edge +
+bloom + ACES, and planar shadow volumes baked into a world-XZ lightmap. Move
+from the spawn through a lethal beam by dragging the block to extend its
+shadow. Controls: WASD move, mouse aim, LMB bolt, RMB grab/slide, wheel rotate
+while holding, Space dash, R restart, F2 shadow overlay, F5 shader reload, ESC quit.
 
 Run ``python main.py --selftest`` for a headless-ish render check used by QA.
 """

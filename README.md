@@ -26,32 +26,35 @@ python main.py
 | Wheel (while holding) | Rotate a block in 15° steps |
 | `Space` | Shadow-dash — needs a dark landing zone, costs 18 exposure |
 | `F2` | Debug overlay (light cones, shadow quads, CPU hit test) |
-| `F5` | Hot-reload (shaders now; current level JSON once D4 lands) |
-| `R` | Replay the room-entry camera settle |
-| `N` / `G` | Skip room / god mode (demo safety) |
+| `F5` | Hot-reload shaders |
+| `R` | Restart Room 1 (restores block, lamps, cooldowns; exposure 60) |
 
 ## Status
 
-**Gate 2 — D2 shadow / light.** Planar 2D shadow volumes are rendered per lamp into a 1024² world-XZ lightmap; the floor and blocks sample it, so cast shadows are literal black and unlit space is black. The same polygons drive the CPU `is_lit()` test, which feeds the exposure meter: standing in a lit pool drains you, shadow restores you. `F2` shows the cone rays and shadow quads.
+**Gate 3 — playable vertical slice.** Room 1, “Awakening,” is playable from spawn to exit. Slide the block to extend its shadow across the lethal beam; the direct route bleaches out before the exit. All five verbs are wired: move, aim, bolt, grab/slide, and dash (15° wheel rotation is a grab modifier). Planar 2D shadow volumes are rendered per lamp into a 1024² world-XZ lightmap; the same polygons drive the CPU `is_lit()` test and exposure meter. `F2` shows the cone rays and shadow quads.
 
 ```powershell
 python main.py --selftest   # 120 frames; prints scene/edge/lightmap stats and ms/frame
 ```
 
-Per-module self-tests:
+Per-module self-tests (no graphics window needed):
 
 ```powershell
 $env:PYTHONPATH="src"
-python -m lightbender.render.shadow_volume   # SHADOW_TEST_OK
-python -m lightbender.render.lightmap        # LIGHTMAP_TEST_OK
-python -m lightbender.game.exposure          # EXPOSURE_TEST_OK
-python -m lightbender.render.debug_draw      # DEBUGBUILD_TEST_OK
+python -m lightbender.game.collision
+python -m lightbender.game.entities
+python -m lightbender.game.level
+python -m lightbender.game.state
+python -m lightbender.game.verbs
+python -m lightbender.game.exposure
 ```
 
 ## Documentation
 
 - `PLAN.md` — locked design, dependency graph, gates, and the eight department checklists. **Update it in the same commit as any structural change.**
 - `RULES.md` — coding, file-ownership and AI-handoff rules. Read before touching anything.
+- `docs/D3_INTERFACE.md` — frozen Gate 3 gameplay contracts and ownership boundary.
+- `docs/LEVEL_FORMAT.md` — JSON room schema and the Room 1 solve.
 
 ### Graphics theory (D0, Day 7)
 
