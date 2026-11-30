@@ -32,10 +32,20 @@ python main.py
 
 ## Status
 
-**Gate 1 — D1 engine.** Fixed 3/4 camera with spring follow, procedural chamfered geometry, HDR + depth/normal/ID edge pass, thresholded bloom and ACES tonemap. `WASD` drives a test obelisk through a showroom scene; `R` replays the room-entry settle; `F5` reloads shaders. Gameplay, lighting and shadows are the next stage.
+**Gate 2 — D2 shadow / light.** Planar 2D shadow volumes are rendered per lamp into a 1024² world-XZ lightmap; the floor and blocks sample it, so cast shadows are literal black and unlit space is black. The same polygons drive the CPU `is_lit()` test, which feeds the exposure meter: standing in a lit pool drains you, shadow restores you. `F2` shows the cone rays and shadow quads.
 
 ```powershell
-python main.py --selftest   # renders 90 frames, prints scene_mean / edge_coverage / ms_per_frame
+python main.py --selftest   # 120 frames; prints scene/edge/lightmap stats and ms/frame
+```
+
+Per-module self-tests:
+
+```powershell
+$env:PYTHONPATH="src"
+python -m lightbender.render.shadow_volume   # SHADOW_TEST_OK
+python -m lightbender.render.lightmap        # LIGHTMAP_TEST_OK
+python -m lightbender.game.exposure          # EXPOSURE_TEST_OK
+python -m lightbender.render.debug_draw      # DEBUGBUILD_TEST_OK
 ```
 
 ## Documentation

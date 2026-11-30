@@ -11,6 +11,7 @@ uniform float uBloomStrength;
 uniform float uEdgeStrength;
 uniform float uVignette;
 uniform vec3 uTint;
+uniform float uWarn;
 
 void main() {
     vec3 c = texture(uColor, vUV).rgb;
@@ -27,6 +28,11 @@ void main() {
 
     vec2 uv = vUV - 0.5;
     c *= 1.0 - dot(uv, uv) * uVignette;
+
+    // Exposure warning: a border-only red pulse. Kept out of the centre so a
+    // shadowed floor pixel stays at exactly 0 (the pure-black contract).
+    float border = smoothstep(0.30, 0.50, max(abs(uv.x), abs(uv.y)));
+    c += vec3(0.40, 0.05, 0.02) * uWarn * border;
 
     FragColor = vec4(c, 1.0);
 }

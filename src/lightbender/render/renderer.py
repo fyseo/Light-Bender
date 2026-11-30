@@ -15,6 +15,7 @@ from lightbender.engine.fbo import ColorTarget, SceneTarget
 from lightbender.engine.gl import hex_rgb
 from lightbender.engine.mesh import ScreenQuad
 from lightbender.engine.shader import Shader
+from lightbender.render.lightmap import LightmapSystem
 
 
 @dataclass(slots=True)
@@ -64,7 +65,33 @@ class Renderer:
         self.fog_density = 0.0075
         self.grid_scale = 1.0
 
+        # D2 lightmap. `None` until the game calls enable_lighting(), which keeps
+        # the D1 showroom usable without a light environment.
+        self.lightmap: LightmapSystem | None = None
+        self.light_tint = glm.vec3(1.0, 0.78, 0.52)
+        self.ambient = 0.045
+        self.light_strength = 7.0
+        self.light_add = 0.022
+        self._cones: list = []
+        self._casters: list = []
+        self.screen_warn = 0.0
+
     # -- lifecycle -----------------------------------------------------------
+    def enable_lighting(self, bounds: tuple[float, float, float, float], size: int | None = None) -> None:
+        """Create the lightmap for a world-XZ bounds rectangle."""
+        self.lightmap = LightmapSystem(bounds, config.LIGHTMAP_SIZE if size is None else size)
+
+    def set_light_environment(self, cones, casters, ambient: float = 0.0) -> None:
+        """Rebuild the lightmap from the current lamps and shadow casters.
+
+        Called on change (static lamps, moved block, shattered lamp), not every
+        frame: re-rendering six 1024² maps per frame is wasted work.
+        """
+        self._cones = list(cones)
+        self._casters = list(casters)
+        if self.lightmap is not None:
+            self.lightmap.rebuild(self._cones, self._casters, ambient)
+
     def reload_shaders(self) -> None:
         """Recompile every program from disk. Bound to F5 in the harness."""
         for shader in (
@@ -122,6 +149,25 @@ class Renderer:
         shader.set_float("uGridScale", self.grid_scale)
         shader.set_vec3("uFogColor", self.fog_color)
         shader.set_float("uFogDensity", self.fog_density)
+
+        if self.lightmap is not None:
+            self._bind_texture(3, self.lightmap.texture)
+            xmin, xmax, zmin, zmax = self.lightmap.bounds
+            shader.set_int("uLightmap", 3)
+            shader.set_int("uUseLightmap", 1)
+            shader.set_vec2("uLightmapMin", (xmin, zmin))
+            shader.set_vec2("uLightmapSize", (xmax - xmin, zmax - zmin))
+            shader.set_vec3("uLightTint", self.light_tint)
+            shader.set_float("uAmbient", self.ambient)
+            shader.set_float("uLightStrength", self.light_strength)
+            shader.set_float("uLightAdd", self.light_add)
+            shader.set_float("uPenumbra", 0.0)
+        else:
+            shader.set_int("uUseLightmap", 0)
+            shader.set_float("uAmbient", 1.0)
+            shader.set_float("uLightStrength", 0.0)
+            shader.set_float("uLightAdd", 0.0)
+            shader.set_float("uPenumbra", 0.0)
 
         for instance in instances:
             shader.set_mat4("uModel", instance.model)
@@ -197,6 +243,7 @@ class Renderer:
         shader.set_float("uBloomStrength", 0.22)
         shader.set_float("uEdgeStrength", 0.8)
         shader.set_float("uVignette", 0.55)
+        shader.set_float("uWarn", self.screen_warn)
         shader.set_vec3("uTint", (1.02, 0.98, 1.06))
         self.quad.draw()
 

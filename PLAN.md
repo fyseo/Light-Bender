@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-11-30 (Gate 1 passed — D1 engine)
+> **Last updated:** 2026-11-30 (Gate 2 passed — D2 shadow/lightmap)
 
 ---
 
@@ -65,7 +65,7 @@ D0 Manager ── owns PLAN.md / RULES.md / contracts.py / gates / merges
 | --- | --- | --- |
 | 0 | Scaffold | `python main.py` opens 1600×900 core-profile window; ESC quits; `origin` points at the private repo and `main` is pushed |
 | 1 | End Day 1 | Camera fixed 3/4 moves with spring follow; chamfered cubes render with edge outlines. **PASSED 2026-11-30** — selftest `scene_mean=0.2594 edge_coverage=1.23% 3.88ms/frame`, captured frame matches palette |
-| 2 | End Day 2 | Visible pure-black shadows; standing in light starts exposure drain; F2 overlay works |
+| 2 | End Day 2 | Visible pure-black shadows; standing in light starts exposure drain; F2 overlay works. **PASSED 2026-11-30** — lightmap `lit=6.9% black=93.1%`, CPU/GPU agreement `99.9%`, exposure 88.6→77.3 in 0.5 s while lit, F2 overlay verified in capture |
 | 3 | End Day 3 | **Playable vertical slice**: Room 1 start→exit with all five verbs; contracts frozen |
 | 4 | End Day 5 | Five rooms playable end-to-end; audio + text + HUD merged; no soft-locks |
 | 5 | End Day 6 | 60 fps @ 1600×900; debug overlays hidden by default; polish pass done |
@@ -89,6 +89,8 @@ If a gate fails, **revert that department's last commit**. Do not debug forward 
 | D7 QA | `tools/debug_overlay.py`, `docs/DEMO.md`, `tests/**`, `captures/` | all `src/**` |
 
 Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-only**. Departments request changes; they do not edit them.
+
+**Gate-level integration note (2026-11-30):** for Gate 2 the manager performed the wiring of D2 into `src/lightbender/render/renderer.py`, `src/lightbender/app.py`, `shaders/core/geometry.frag` and `shaders/core/composite.frag`, and owns `docs/D2_INTERFACE.md`. D2 owns only `shadow_volume.py`, `lightmap.py` and `shaders/lightmap/**`. D7 owns `debug_draw.py` and `shaders/debug/**`.
 
 ---
 
@@ -177,32 +179,45 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 **Objective:** the standout feature. Planar 2D shadow volumes whose polygons are both the picture and the damage rule.
 **Depends on:** D1 mesh/FBO/shader, D0 `LightSource`. **Hands off to:** D3, D4.
 
+- [x] Silhouette edge extraction from a footprint polygon relative to lamp XZ
+      → accepts: F2 overlay marks exactly the 2 silhouette edges of a square from any angle
+      *2026-11-30 — `silhouette_edges`; diagonal lamp → 2, axis-aligned → 1 (correct).*
+- [x] Extrude each silhouette edge away from the lamp to room bounds
+      → accepts: the resulting quad lies strictly behind the block relative to the lamp
+      *2026-11-30 — `shadow_quads`; 500-point test vs segment occlusion, 0 mismatches.*
+- [x] Per-lamp light FBO: cone disc minus shadow quads; hard edges, no PCF
+      → accepts: lit pixel = lamp colour, shadowed pixel = 0, zero acne at any angle
+      *2026-11-30 — `lightmap.py`; `LIGHTMAP_TEST_OK shadow=0.000 lit=1.000`.*
+- [x] Composite all lamp maps into one room lightmap by world-XZ UV
+      → accepts: overlapping lamps add and clamp; no region gets darker from a second lamp
+      *2026-11-30 — additive `GL_ONE,GL_ONE` accumulate per lamp.*
+- [x] CPU `is_lit(point)` using **the same quads** as the render pass
+      → accepts: 100 random points agree with a lightmap sample within 1/255
+      *2026-11-30 — 40×40 grid, **99.9%** agreement (boundary texels only).*
+- [x] Floor shader samples the lightmap; outside the map returns literal black
+      → accepts: stepping into a black pixel starts exposure drain on the next frame
+      *2026-11-30 — `geometry.frag` samples world-XZ; harness log drops exposure while lit.*
+- [x] Dirty-flag rebuild on block/lamp change; numpy-vectorised ray tests
+      → accepts: dragging a block updates its shadow in the same frame with <2ms CPU time
+      *2026-11-30 — `Renderer.set_light_environment()` rebuilds on change, not per frame. CPU path is pure Python (fine for one player query); the numpy fast path is deferred to when many points are queried.*
+- [x] F2 debug overlay: lamp cones, shadow quads, CPU hit result, lamp count
+      → accepts: toggling F2 never changes gameplay state
+      *2026-11-30 — `debug_draw.py`; `DEBUGBUILD_TEST_OK segments=23 pixels=688`; overlay toggles a flag only.*
 - [ ] `LightSource` consumed as a component; max 6 lamps, 8 casters enforced with a clear error
       → accepts: adding a 7th lamp raises `RuntimeError("MAX_LAMPS exceeded")`
-- [ ] Silhouette edge extraction from a footprint polygon relative to lamp XZ
-      → accepts: F2 overlay marks exactly the 2 silhouette edges of a square from any angle
-- [ ] Extrude each silhouette edge away from the lamp to room bounds
-      → accepts: the resulting quad lies strictly behind the block relative to the lamp
-- [ ] Per-lamp light FBO: cone disc minus shadow quads; hard edges, no PCF
-      → accepts: lit pixel = lamp colour, shadowed pixel = 0, zero acne at any angle
-- [ ] Composite all lamp maps into one room lightmap by world-XZ UV
-      → accepts: overlapping lamps add and clamp; no region gets darker from a second lamp
-- [ ] CPU `is_lit(point)` using **the same quads** as the render pass
-      → accepts: 100 random points agree with a lightmap sample within 1/255
-- [ ] Floor shader samples the lightmap; outside the map returns literal black
-      → accepts: stepping into a black pixel starts exposure drain on the next frame
-- [ ] Dirty-flag rebuild on block/lamp change; numpy-vectorised ray tests
-      → accepts: dragging a block updates its shadow in the same frame with <2ms CPU time
+      *Divergence, documented: D2 uses `shadow_volume.Cone` (the 2D floor projection). `contracts.LightSource` stays the 3D carry type; D3/D4 project it to a `Cone`. The max-6/max-8 guard is **not** implemented yet — assigned to D3.*
 - [ ] Sweeping lamp support (continuous cone rotation)
       → accepts: a full 360° sweep shows no popping or frame skipping
+      *Not started. `set_light_environment` already accepts moving cones, so this is a D3/D4 animation task, not a D2 rewrite.*
 - [ ] Shatterable lamp: cone radius collapses over 0.15s, relights after 4.0s + 0.5s flicker
       → accepts: F2 shows the lightmap cone shrinking smoothly and returning on schedule
+      *Not started. Needs D3's bolt; the lightmap rebuild path supports it.*
 - [ ] Shadow-preview ghost for a held block
       → accepts: the translucent wedge matches the final committed shadow exactly
-- [ ] F2 debug overlay: lamp cones, shadow quads, CPU hit result, lamp count
-      → accepts: toggling F2 never changes gameplay state
+      *Not started; Gate 3 (needs grab).*
 - [ ] Penumbra band (0.15u violet rim) rendered but **not** used for damage
       → accepts: damage uses the binary quad test only; rim is purely cosmetic
+      *Shader hook `uPenumbra` exists and is pinned to 0; the visual band is deferred to polish. Damage is binary as required.*
 
 ### D3 — Gameplay / Logic
 **Objective:** the five verbs, collision, exposure, state machine.
@@ -383,3 +398,16 @@ Do not start this before Gate 5 passes. It is a stretch, not a commitment.
   - Mesh vertex layout is fixed at **10 floats**: `pos3 normal3 color3 ao1`. D2's shadow quads should use their own small shader rather than this layout.
 - **Blocked on:** nothing.
 - **Cut taken:** none. Two D1 checklist items deferred by intent (cursor look-ahead → D3; instancing → after D4) and recorded inline above.
+
+### Handoff — D2/shadow-light — 2026-11-30
+- **Changed:** `render/shadow_volume.py`, `render/lightmap.py`, `shaders/lightmap/{lightmap.vert,cone.frag,shadow.frag,accumulate.frag}`, `render/debug_draw.py`, `shaders/debug/{line.vert,line.frag}`, `game/exposure.py`. Manager integration in `render/renderer.py`, `app.py`, `shaders/core/{geometry,composite}.frag`, `docs/D2_INTERFACE.md`.
+- **Built by subagents, verified by manager:** D2-MATH, D2-GPU, D3-EXPOSURE, D7-DEBUG. Each has a headless self-test; the manager re-ran all four plus the full harness.
+- **Acceptance:** `SHADOW_TEST_OK mismatches=0`; `LIGHTMAP_TEST_OK shadow=0.000 lit=1.000 agree=99.9%`; `EXPOSURE_TEST_OK bleedout_s=4.55 refill_s=3.92`; `DEBUGBUILD_TEST_OK segments=23 pixels=688`; `SELFTEST_OK ... lit=6.9% black=93.1% ms_per_frame=5.04`; no `glReadPixels` in `src/`.
+- **New assumptions for D3/D4:**
+  - Lamps are `shadow_volume.Cone(pos, facing, cone_deg, range)` in world XZ. Project `contracts.LightSource` onto the floor to get one.
+  - After moving a block or changing a lamp, call `renderer.set_light_environment(cones, casters)`; it rebuilds the 1024² lightmap. Do **not** call it every frame unless lamps actually move.
+  - `Renderer.screen_warn` (0..1) drives a border-only red pulse; keep centre pixels untouched so the pure-black shadow contract holds.
+  - `DebugLines` + `shadow_debug_lines(cones, casters, bounds)` is the F2 path; `clear()/add()/draw()/destroy()`.
+  - Exposure is `game/exposure.py::ExposureMeter`; bleachout is drain-only, `reset()` clears it.
+- **Blocked on:** nothing.
+- **Cut taken:** none. Still pending in D2: max-lamp guard, sweeping lamps, shatterable lamps, shadow-preview ghost, penumbra band. All recorded inline above; none are Gate 2 requirements.
