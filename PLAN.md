@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-11-30 (Gate 3 passed — playable Room 1 vertical slice)
+> **Last updated:** 2026-12-01 (post-Gate-3 playtest findings logged)
 
 ---
 
@@ -388,6 +388,19 @@ Owner: manager, resolved during Gate 3/4 once real rooms exist. **Do not change
   route remains dark and reaches the exit at 100. Move speed, dash and bolt
   costs stay unchanged. Playtest whether the spawn-on-beam opening reads as
   intentional, and revisit lamp glow as a D6/D2 polish item.
+
+---
+
+## 6c. Post-Gate-3 playtest / bug backlog (2026-12-01)
+
+These are open follow-ups from the user's review after Gate 3. They are **not fixed or acceptance-tested yet**; keep them visible before expanding room content.
+
+- [ ] **Wall light occlusion — gameplay correctness.** Ordinary room walls currently appear not to block a lamp's light from reaching the player; the user reports being exposed and killed while standing behind a wall. Make walls participate in the planar shadow/lightmap path and in the matching CPU `is_lit()` exposure query. Keep rendered shadows and gameplay exposure in agreement.
+  - **Accepts:** with a lamp and player separated by a normal wall, the intervening wall visibly shadows the player and prevents that lamp from draining exposure; moving clear of the wall restores exposure drain. Verify edges and multiple lamps for leaks, and preserve the existing block-caster behavior.
+- [ ] **Dark-scene readability — presentation / playability.** The user reports that geometry such as walls becomes impossible to see in shadow. Preserve the intended dangerous darkness, but provide enough visual information to identify walls and navigate. Do not assume textures alone solve this: completely black lighting may hide textured surfaces too. Evaluate a restrained ambient floor, silhouette/edge cues, or another non-gameplay-light cue.
+  - **Accepts:** in the darkest intended gameplay view, players can distinguish walls and nearby obstacles without mistaking the cue for safe illumination; review a screenshot and a short navigation playtest. Keep visual treatment separate from `is_lit()`/exposure truth unless explicitly designed otherwise.
+- [ ] **Bolt collision — gameplay correctness.** User reports that shadow-bolts/shots appear to pass through objects. Code review of `game/verbs.py::update_bolts()` found the current hit test checks lamp proximity only; no wall/block collision test is present. Add collision against solid room geometry so bolts cannot pass through walls or blocks, while retaining lamp-hit/shatter behavior.
+  - **Accepts:** fire at a lamp with a wall or block between: the bolt is stopped/removed at the first solid obstruction and does not hit the lamp; with a clear path, it reaches and shatters the lamp. Include high-speed/small-step cases to rule out tunneling.
 
 ---
 
