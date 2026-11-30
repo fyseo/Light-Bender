@@ -1,8 +1,10 @@
 """Entry point for Light-Bender.
 
-Gate 1: D1 engine showroom. Fixed 3/4 camera, chamfered procedural geometry,
-HDR + edge + bloom + ACES pipeline. WASD moves the cyan obelisk; the camera
-follows with spring damping; R replays the room-entry settle.
+Gate 2: shadow/light showroom. Fixed 3/4 camera, chamfered procedural geometry,
+HDR + edge + bloom + ACES pipeline, and planar shadow volumes baked into a
+world-XZ lightmap. WASD moves the cyan obelisk; standing in a lit pool drains
+exposure, shadow restores it. R replays the room-entry settle, F2 toggles the
+shadow debug overlay, F5 reloads shaders, ESC quits.
 
 Run ``python main.py --selftest`` for a headless-ish render check used by QA.
 """
