@@ -1,0 +1,56 @@
+"""Locked tuning constants. Owner: D0 Manager. Do not edit from a department."""
+from __future__ import annotations
+
+# --- Window -----------------------------------------------------------------
+WINDOW_WIDTH = 1600
+WINDOW_HEIGHT = 900
+WINDOW_TITLE = "Light-Bender — The Last Lighthouse"
+MAX_FRAME_DT = 0.25
+CLEAR_COLOR = (7 / 255, 10 / 255, 15 / 255, 1.0)  # #070A0F
+
+# --- Camera (fixed yaw, no rotation) ----------------------------------------
+CAMERA_YAW_DEG = 45.0
+CAMERA_PITCH_DEG = 52.0
+CAMERA_FOV_DEG = 38.0
+CAMERA_DISTANCE = 18.0
+CAMERA_FOLLOW_K = 7.0
+CAMERA_LOOK_AHEAD = 0.8
+CAMERA_SETTLE_TIME = 0.7
+
+# --- World ------------------------------------------------------------------
+GRID_CELL = 1.0
+WALL_HEIGHT = 1.2
+MAX_LAMPS = 6
+MAX_CASTERS = 8
+LIGHTMAP_SIZE = 1024
+
+# --- Player -----------------------------------------------------------------
+MOVE_SPEED = 5.4
+ACCEL = 40.0
+DECEL = 55.0
+PLAYER_RADIUS = 0.35
+PLAYER_HEIGHT = 1.7
+
+# --- Abilities --------------------------------------------------------------
+BOLT_SPEED = 22.0
+BOLT_COST = 8.0
+BOLT_COOLDOWN = 0.33
+BOLT_SNAP_CONE_DEG = 12.0
+BOLT_SNAP_RANGE = 9.0
+LAMP_SHATTER_TIME = 4.0
+LAMP_FLICKER_TIME = 0.5
+
+GRAB_RANGE = 1.6
+ROTATE_STEP_DEG = 15.0
+DASH_DISTANCE = 4.5
+DASH_TIME = 0.18
+DASH_COOLDOWN = 1.2
+DASH_COST = 18.0
+
+# --- Exposure ---------------------------------------------------------------
+EXPOSURE_MAX = 100.0
+EXPOSURE_DRAIN_FULL = 22.0
+EXPOSURE_DRAIN_PENUMBRA = 8.0
+EXPOSURE_REGEN = 30.0
+EXPOSURE_REGEN_DELAY = 0.6
+EXPOSURE_RESPAWN = 60.0

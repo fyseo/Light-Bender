@@ -1,0 +1,8 @@
+# Core course stack (raw OpenGL 3.3 core profile via GLFW)
+PyOpenGL>=3.1.10
+glfw>=2.11.0
+PyGLM>=2.8.3
+numpy>=2.0
+
+# Procedural audio playback (D5). No external asset/licence needed.
+miniaudio>=1.73

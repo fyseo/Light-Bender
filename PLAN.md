@@ -1,0 +1,354 @@
+# PLAN.md — Light-Bender
+
+> **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
+> **Manager:** this session (synchronous between stages), not a concurrent agent.
+> **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
+> **Last updated:** 2026-11-30 (Gate 0 scaffold)
+
+---
+
+## 1. Locked design (immutable header)
+
+| Area | Decision |
+| --- | --- |
+| Genre | Case C hybrid, **65% puzzle / 35% action**, structured as *puzzle setup → action payoff* |
+| Camera | Fixed yaw 45°, pitch 52°, FOV 38°, distance 18u, spring follow k=7, 0.7s room-entry settle |
+| Architecture | Low walls 0.8–1.2u in play space; tall towers as backdrop only; 1u grid |
+| Shadow tech | **Planar 2D shadow volumes** → per-lamp lightmap; the same quads drive the CPU damage test |
+| Lights | Static / sweeping / shatterable, max 6, spotlights only. **No guards** — `Hazard` protocol reserved |
+| Verbs | Move (WASD) · Aim (mouse) · Bolt (LMB) · Grab+slide (RMB) · Rotate (wheel) · Dash (Space) |
+| Exposure | 100 max, −22/s lit, −8/s penumbra, +30/s shadow after 0.6s, bleachout → respawn at 60 |
+| Rooms | 1 Awakening · 2 The Lever · 3 The Dial · 4 The Sweep · 5 The Gate |
+| Look | Chamfered prisms, zero external textures, baked base AO, depth+normal+ID edges, bloom >1.0 capped at 0.2, ACES |
+| Audio | Procedural WAV via numpy, non-blocking miniaudio playback |
+| Text | 5×7 bitmap font generated in code (no FreeType, no font assets) |
+| Setting | The Last Lighthouse |
+| Target | 60 fps @ 1600×900, dedicated laptop GPU |
+
+**One-sentence pitch:** *You are the last shadow of a drowned lighthouse. The beam is lethal, the dark is your body, and every room is a shadow you have to carve before you can walk through it.*
+
+**Room arc — one verb unlocked per room:**
+
+| Room | Teaches | Core beat |
+| --- | --- | --- |
+| 1 Awakening | Light hurts / shadow heals | One static lamp, a corridor of dark, no blocks |
+| 2 The Lever | Grab + slide | Slide one block to extend a shadow across a lit floor |
+| 3 The Dial | Rotate + bolt | Swing a prism's shadow wedge; bolt a lamp to open a window |
+| 4 The Sweep | Dash | Sweeping spotlight; dash between shadow islands |
+| 5 The Gate | Everything | Carve a shadow doorway, walk out at 3% exposure |
+
+**Three money shots to protect:** (1) Room 1 shadow wedge swings open like a gate, hold camera still 0.6s in silence. (2) Room 4 bolt shatters three chained lamps, dash the lit span as they snap back on. (3) Room 5 walk through the shadow doorway, core flares white, cut to black on the ping.
+
+---
+
+## 2. Dependency graph
+
+```
+D0 Manager ── owns PLAN.md / RULES.md / contracts.py / gates / merges
+   │
+   ├─> D1 Engine ──> D2 Shadow ──> D3 Gameplay ──> [GATE 3 : CONTRACT FREEZE]
+   │                                                        │
+   │                                 ┌──────────────────────┼──────────────────────┐
+   │                                 ▼                      ▼                      ▼
+   │                            D4 Levels             D6 UI/Story            D7 QA (after Gate 4)
+   │
+   └─> D5 Audio ── independent, may start Day 1 (no dependency on the spine)
+```
+
+**Rule:** parallelise *content*, never *foundations*. D1 → D2 → D3 is strictly sequential. Fan-out only after Gate 3.
+
+---
+
+## 3. Gates (manager runs these, in order)
+
+| Gate | When | Acceptance |
+| --- | --- | --- |
+| 0 | Scaffold | `python main.py` opens 1600×900 core-profile window; ESC quits; `git remote -v` empty |
+| 1 | End Day 1 | Camera fixed 3/4 moves with spring follow; chamfered cubes render with edge outlines |
+| 2 | End Day 2 | Visible pure-black shadows; standing in light starts exposure drain; F2 overlay works |
+| 3 | End Day 3 | **Playable vertical slice**: Room 1 start→exit with all five verbs; contracts frozen |
+| 4 | End Day 5 | Five rooms playable end-to-end; audio + text + HUD merged; no soft-locks |
+| 5 | End Day 6 | 60 fps @ 1600×900; debug overlays hidden by default; polish pass done |
+| 6 | Day 7 | README graphics theory + live demo script + backup recording; full rehearsal |
+
+If a gate fails, **revert that department's last commit**. Do not debug forward into the next stage.
+
+---
+
+## 4. File ownership matrix
+
+| Department | Owns | Forbidden (manager-only or other dept) |
+| --- | --- | --- |
+| D0 Manager | `PLAN.md`, `RULES.md`, `README.md`, `.gitignore`, `requirements.txt`, `main.py`, `src/lightbender/{app,config,contracts}.py` | everything else |
+| D1 Engine | `src/lightbender/engine/**` except `audio.py`,`text.py`; `src/lightbender/core/**`; `shaders/core/**` | `config.py`, `contracts.py`, `render/**`, `world/**` |
+| D2 Shadow | `src/lightbender/render/{lightmap,shadow_volume}.py`, `shaders/lightmap.*` | `engine/**`, `world/**`, `contracts.py` |
+| D3 Gameplay | `src/lightbender/world/**`, `src/lightbender/game/{game_manager,states}.py`, `src/lightbender/tuning.py` | `render/**`, `engine/**`, `contracts.py` |
+| D4 Levels | `levels/*.json`, `tools/validate_level.py`, `docs/LEVEL_FORMAT.md` | all `src/**` |
+| D5 Audio | `tools/gen_audio.py`, `assets/audio/**`, `src/lightbender/engine/audio.py` | all other `src/**` |
+| D6 UI/Story | `src/lightbender/game/hud.py`, `engine/text.py`, `assets/font/**`, `content/lore.md` | `world/**`, `render/**`, `config.py` |
+| D7 QA | `tools/debug_overlay.py`, `docs/DEMO.md`, `tests/**`, `captures/` | all `src/**` |
+
+Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-only**. Departments request changes; they do not edit them.
+
+---
+
+## 5. Departments
+
+### D0 — Manager / Integration
+**Objective:** hold the design, own the gates, freeze contracts, merge, cut scope, write the viva material.
+**Depends on:** nothing. **Hands off to:** every department.
+
+- [ ] Repo scaffolded at the locked path; `git init -b main`; no remote added
+      → accepts: `git status` clean after first commit and `git remote -v` prints nothing
+- [ ] Virtualenv created and dependencies installed
+      → accepts: `python -c "import glfw, OpenGL, glm, numpy, miniaudio; print('ok')"` prints `ok`
+- [ ] `PLAN.md` and `RULES.md` written with all eight departments
+      → accepts: every checkbox in this file has an `→ accepts:` line
+- [ ] `contracts.py` written with `LightSource`, `Hazard`, `Renderable`, `Audio`, `Text`
+      → accepts: `python -c "from lightbender.contracts import LightSource, Hazard"` succeeds
+- [ ] Gate 0 verified (black window + ESC)
+      → accepts: `python main.py` runs with no traceback and the window closes on ESC
+- [ ] Gate 1 / 2 / 3 verified in order, reverting on failure
+      → accepts: each gate's acceptance row in section 3 is checked off with the date
+- [ ] Contracts frozen at Gate 3
+      → accepts: commit `D0: freeze contracts at Gate 3` exists and `PLAN.md` records it
+- [ ] D4 / D5 / D6 dispatched in parallel with explicit owned-file lists
+      → accepts: each agent prompt contains its ownership row from section 4 verbatim
+- [ ] Gate 4 / 5 verified after fan-out merges
+      → accepts: full 5-room run completed twice without a crash or soft-lock
+- [ ] `README.md` graphics theory section written (2D shadow volumes, lightmap truth, edge pass, bloom, ACES)
+      → accepts: a TA unfamiliar with the project can explain the pipeline from the README alone
+- [ ] `docs/DEMO.md` live script finalised: what to press, which room shows which technique, what to say
+      → accepts: 60–90s backup recording exists in `captures/` and plays back cleanly
+- [ ] Final commit + clean tree
+      → accepts: `git status` clean, HEAD commit is a `D0:` commit
+
+### D1 — Engine / Render core
+**Objective:** everything that draws a pixel and advances a frame, except the lightmap and gameplay.
+**Depends on:** D0 contracts. **Hands off to:** D2, D3.
+
+- [ ] GLFW window, GL 3.3 core profile, forward-compat, `KHR_debug` callback
+      → accepts: `GL_VERSION` starts with `3.3`; no GL errors printed during a 60s idle run
+- [ ] Fixed-timestep loop (`dt = 1/60`, max 4 catch-up steps) and FPS counter
+      → accepts: counter holds 60 after 5 minutes; no spiral of death after alt-tab
+- [ ] `Shader` class: file load, compile/link logs, uniform cache, hot-reload key
+      → accepts: a deliberately broken shader prints the GLSL line number instead of a black screen
+- [ ] `Mesh` class: VAO/VBO/EBO built from numpy `float32`, contiguous only
+      → accepts: an assertion rejects any `float64` or non-contiguous array at construction
+- [ ] `make_chamfered_box(w,h,d,bevel)` with hard per-face normals
+      → accepts: 1×1×1 box produces 6 faces + 12 chamfer faces; each face has a distinct normal
+- [ ] `extrude_polygon_2d(pts, height)` for L-walls and prism blocks
+      → accepts: an L-shaped footprint produces a closed top, bottom and correctly wound sides
+- [ ] Pre-baked vertex AO attribute (`0.65 → 1.0` over 0.35u at bases)
+      → accepts: wall bases visibly darker than tops with no light sources enabled
+- [ ] Fixed camera: yaw 45°, pitch 52°, FOV 38°, distance 18u; view + projection matrices
+      → accepts: a 1u cube at origin occupies the same screen area after every restart
+- [ ] Spring follow (k=7), velocity lead ≤2u, cursor look-ahead 0.8u
+      → accepts: after a teleport the camera converges within 0.5s; no jitter at rest
+- [ ] 0.7s room-entry settle (wider/higher → gameplay framing)
+      → accepts: room change shows a smooth ease, and input is accepted during the settle
+- [ ] HDR FBO (`RGBA16F`) + normal/ID buffer + `D24`, resize-safe
+      → accepts: `glCheckFramebufferStatus == GL_FRAMEBUFFER_COMPLETE` after 1280×720 → 1600×900
+- [ ] Edge pass: depth + normal + ID with `fwidth`, no colour-only Sobel
+      → accepts: cube silhouette is a crisp 1–2px dark line with no halo on flat faces
+- [ ] Quarter-res bloom: threshold >1.0, soft knee 0.8, two Gaussian passes, add capped 0.2
+      → accepts: an emissive cyan core glows; a pure-black shadow pixel stays exactly black
+- [ ] ACES tonemap + cool tint mix 0.35 + vignette to default framebuffer
+      → accepts: palette values in section 1 match sampled screenshot pixels within tolerance
+- [ ] Instanced static geometry (`glDrawElementsInstanced`)
+      → accepts: 200 walls render in ≤3 draw calls; fps does not drop below 60
+
+### D2 — Shadow / Light (core tech)
+**Objective:** the standout feature. Planar 2D shadow volumes whose polygons are both the picture and the damage rule.
+**Depends on:** D1 mesh/FBO/shader, D0 `LightSource`. **Hands off to:** D3, D4.
+
+- [ ] `LightSource` consumed as a component; max 6 lamps, 8 casters enforced with a clear error
+      → accepts: adding a 7th lamp raises `RuntimeError("MAX_LAMPS exceeded")`
+- [ ] Silhouette edge extraction from a footprint polygon relative to lamp XZ
+      → accepts: F2 overlay marks exactly the 2 silhouette edges of a square from any angle
+- [ ] Extrude each silhouette edge away from the lamp to room bounds
+      → accepts: the resulting quad lies strictly behind the block relative to the lamp
+- [ ] Per-lamp light FBO: cone disc minus shadow quads; hard edges, no PCF
+      → accepts: lit pixel = lamp colour, shadowed pixel = 0, zero acne at any angle
+- [ ] Composite all lamp maps into one room lightmap by world-XZ UV
+      → accepts: overlapping lamps add and clamp; no region gets darker from a second lamp
+- [ ] CPU `is_lit(point)` using **the same quads** as the render pass
+      → accepts: 100 random points agree with a lightmap sample within 1/255
+- [ ] Floor shader samples the lightmap; outside the map returns literal black
+      → accepts: stepping into a black pixel starts exposure drain on the next frame
+- [ ] Dirty-flag rebuild on block/lamp change; numpy-vectorised ray tests
+      → accepts: dragging a block updates its shadow in the same frame with <2ms CPU time
+- [ ] Sweeping lamp support (continuous cone rotation)
+      → accepts: a full 360° sweep shows no popping or frame skipping
+- [ ] Shatterable lamp: cone radius collapses over 0.15s, relights after 4.0s + 0.5s flicker
+      → accepts: F2 shows the lightmap cone shrinking smoothly and returning on schedule
+- [ ] Shadow-preview ghost for a held block
+      → accepts: the translucent wedge matches the final committed shadow exactly
+- [ ] F2 debug overlay: lamp cones, shadow quads, CPU hit result, lamp count
+      → accepts: toggling F2 never changes gameplay state
+- [ ] Penumbra band (0.15u violet rim) rendered but **not** used for damage
+      → accepts: damage uses the binary quad test only; rim is purely cosmetic
+
+### D3 — Gameplay / Logic
+**Objective:** the five verbs, collision, exposure, state machine.
+**Depends on:** D2 `is_lit`, D0 contracts. **Hands off to:** D4, D6.
+
+- [ ] `Entity → DynamicEntity → Player / Block / Lamp / Bolt` hierarchy
+      → accepts: every world object has a stable `id` and obeys the same update contract
+- [ ] Circle-vs-AABB sliding collision with axis-separated resolution
+      → accepts: running diagonally into a wall slides along it without snagging or sticking
+- [ ] Camera-relative WASD with accel 40 / decel 55 / speed 5.4
+      → accepts: W always moves visually up-screen; diagonals are normalised
+- [ ] Mouse ray → `y=0` plane with visible floor reticle
+      → accepts: reticle sits exactly under the cursor at every window size
+- [ ] Grab (RMB, 1.6u), slide on 1u grid, release snap
+      → accepts: a block never ends a drag overlapping a wall or off-grid
+- [ ] Rotate 15° per wheel notch with 0.1s tween
+      → accepts: 24 wheel notches return the block to its original orientation
+- [ ] Shadow-bolt: 22u/s, 3/s, costs 8 exposure, 12°/9u lamp snap
+      → accepts: a click within the snap cone hits the lamp; a click outside does not
+- [ ] Lamp shatter timer delegated to D2; bolt has 0.6s life and generous +0.15u hitbox
+      → accepts: a bolt passing near a lamp edge still registers
+- [ ] Shadow-dash: 4.5u / 0.18s, 1.2s cooldown, 18 exposure, requires dark landing
+      → accepts: dashing with no dark landing fizzles, costs nothing, and shows a red reticle
+- [ ] Exposure meter: −22/s full light, −8/s penumbra, +30/s shadow after 0.6s
+      → accepts: full → zero takes ~4.5s in a beam; recovery from zero takes ~3.3s in shadow
+- [ ] Bleachout at 0: 1.5s freeze, desaturation, respawn at room start with 60
+      → accepts: no state is left dirty after respawn (cooldowns reset, lamps reset)
+- [ ] State machine: `TITLE / PLAYING / PAUSED / DEAD / VICTORY`
+      → accepts: every state transition is logged; no input is processed in `DEAD`
+- [ ] `Hazard.lethal_at()` consulted alongside `is_lit` (future-guard seam)
+      → accepts: adding a dummy `Hazard` that always returns True kills the player in shadow
+- [ ] Tuning values live in `tuning.py`, not scattered in code
+      → accepts: changing `MOVE_SPEED` there changes movement with no other edits
+
+### D4 — Level content ("design")
+**Objective:** data-driven rooms that can be tuned without touching code.
+**Depends on:** D3 entity schema, D2 light schema. **Hands off to:** D0 manager.
+
+- [ ] JSON level schema: `size`, `spawn`, `exit`, `walls[]`, `blocks[]`, `lamps[]`, `name`, `hint`
+      → accepts: `docs/LEVEL_FORMAT.md` documents every field with an example
+- [ ] `validate_level.py` reports missing fields, out-of-bounds placement, overlapping walls
+      → accepts: a deliberately corrupt JSON produces a precise error, not a crash in game
+- [ ] `F5` hot-reload of the current room from disk
+      → accepts: editing a lamp position in JSON and pressing F5 applies it without restarting
+- [ ] Room 1 Awakening: one static lamp, dark corridor, no blocks
+      → accepts: a new player understands "light hurts" within 30s without text
+- [ ] Room 2 The Lever: one block; shadow extension is the only solution
+      → accepts: two independent playtesters solve it without hints
+- [ ] Room 3 The Dial: prism rotation + one shatterable lamp
+      → accepts: bolt timing window is at least 3s wide
+- [ ] Room 4 The Sweep: sweeping spotlight + three shadow islands + dash
+      → accepts: money shot #2 is reproducible three times in a row
+- [ ] Room 5 The Gate: all verbs, shadow doorway finale
+      → accepts: money shot #3 lands and the ending card appears
+- [ ] Solvability sanity check per room (a dark path exists from spawn to exit)
+      → accepts: a grid flood-fill over dark tiles finds a path in every room
+- [ ] Difficulty pass: exposure drain/regen tuned against all five rooms
+      → accepts: full run completes in 10–15 min with 2–4 bleachouts for a first-timer
+- [ ] `N` skip-room and `G` god mode usable from any room
+      → accepts: both work during the room-entry settle and after bleachout
+
+### D5 — Audio
+**Objective:** huge perceived polish, zero downloaded assets.
+**Depends on:** nothing (start Day 1). **Hands off to:** D0 manager.
+
+- [ ] Cue list frozen: `bolt`, `shatter`, `dash`, `land`, `hurt`, `bleach`, `grab`, `rotate`, `relight`, `exit`
+      → accepts: `docs` or module docstring lists all cues and their intended feel
+- [ ] `tools/gen_audio.py` synthesises each cue with numpy into WAV
+      → accepts: running the script regenerates byte-identical files (fixed seed)
+- [ ] Generated WAVs committed under `assets/audio/` (tiny, <500KB total)
+      → accepts: a fresh clone can play audio without running any generator
+- [ ] `engine/audio.py`: `play(cue, vol)` via miniaudio, non-blocking, no main-thread stall
+      → accepts: 20 simultaneous plays add <2ms to a frame
+- [ ] Volume ducking on bleachout and on room transition
+      → accepts: ambient drops by ~6dB for 1s after bleachout
+- [ ] Minimal ambient pad + slow music loop, generated rather than downloaded
+      → accepts: loop has no click at the seam (crossfade or integer-period buffer)
+- [ ] `M` mutes everything; mute state survives room changes
+      → accepts: no sound after M, including on the next room
+- [ ] Every audio call is guarded so missing files degrade to silence
+      → accepts: deleting one WAV produces a warning, not a crash
+
+### D6 — UI / Story / Text
+**Objective:** make the rules readable and the world feel intentional.
+**Depends on:** D0 contracts (`Text`), D3 HUD state. **Hands off to:** D7.
+
+- [ ] 5×7 bitmap font generated as a numpy array → texture atlas in code
+      → accepts: glyphs A–Z, 0–9 and `.:!?-/` render without a font file
+- [ ] `engine/text.py` `draw(s, x, y, size, color)` with screen-space quads
+      → accepts: text stays pixel-aligned at 1280×720 and 1600×900
+- [ ] Diegetic exposure ring around the player (3-part cyan core = bolt ammo)
+      → accepts: ring shrinks as exposure drops; no numeric health bar needed
+- [ ] Room name cards on entry ("THE LEVER") fading after 2s
+      → accepts: cards never cover the exit or a lamp
+- [ ] Title card + ending card + brief lore (3 lines, lighthouse framing)
+      → accepts: `content/lore.md` contains the exact strings used in game
+- [ ] Pause / restart prompts
+      → accepts: prompts are visible within one frame of pausing
+- [ ] Shadow-preview ghost label or icon so its meaning is obvious
+      → accepts: a first-time player understands the ghost without explanation
+- [ ] Minimum text size enforced; no text over the amber light palette
+      → accepts: all HUD text passes a screenshot legibility check at 900p
+
+### D7 — QA / Demo
+**Objective:** stop the demo dying in front of the class.
+**Depends on:** Gate 4 content. **Hands off to:** all `src/**`.
+
+- [ ] F2 debug overlay: FPS, entity count, lamp count, shadow quads, CPU hit test
+      → accepts: overlay stays under 1ms and can be toggled mid-room
+- [ ] Cheat keys verified: `N` skip, `G` god mode, `F5` reload, `M` mute
+      → accepts: all four work from `PLAYING` and after `VICTORY`
+- [ ] Profile at 1600×900; resolution fallback if frame time exceeds 16.6ms
+      → accepts: 60fps sustained for 5 minutes with 6 lamps active
+- [ ] Soft-lock audit: every room can still be completed after a bleachout
+      → accepts: no combination of block positions traps the player permanently
+- [ ] Backward-compat check: no `glReadPixels` anywhere in `src/`
+      → accepts: `grep -r glReadPixels src/` returns nothing
+- [ ] `docs/DEMO.md` live script: exact keystrokes per room, timing, talking points
+      → accepts: a person who has never played can run the demo from the script alone
+- [ ] Backup 60–90s recording saved to `captures/`
+      → accepts: the video shows money shots #1 and #2 back-to-back
+- [ ] Crash checklist: what to do if GL init fails, window is black, or fps drops
+      → accepts: checklist is in `docs/DEMO.md` and was actually tested once
+
+---
+
+## 6. Cut ladder (manager invokes only, top to bottom)
+
+1. Bolt chain-reaction → single lamp only
+2. Shimmer + fake bloom → emissive billboards only
+3. Music → SFX only
+4. Merge Room 5 into Room 4 → 4 rooms
+5. Rotation → slide-only blocks
+6. Last resort: shadow-dash → 2u teleport
+
+**Never cut:** the shadow-preview ghost, the exposure HUD, or the F2 debug overlay.
+
+---
+
+## 7. Phase 2 stretch — guards (explicitly not built this week)
+
+The seam already exists: `LightSource` is a component and `Hazard` is a protocol in `contracts.py`.
+
+- [ ] `Drone` entity: patrol waypoints from JSON, speed 2u/s
+- [ ] Attaches a `LightSource` (cone 40°, range 6u, amber)
+- [ ] Implements `Hazard.lethal_at()` by delegating to `is_lit` on its own cone
+- [ ] Alert state: pause 0.5s + brighten cone when player enters it
+- [ ] One patrol route in Room 4 only
+- [ ] Re-run Gate 4 and Gate 5 after merging
+
+Do not start this before Gate 5 passes. It is a stretch, not a commitment.
+
+---
+
+## 8. Handoff note template (append at the end of every department task)
+
+```markdown
+### Handoff — D<#>/<task> — <date>
+- Changed: <files, brief>
+- Acceptance: <the exact observable check that passed>
+- New assumptions: <anything another department must know>
+- Blocked on: <nothing | specific dept + reason>
+- Cut taken: <none | which rung of the ladder>
+```
