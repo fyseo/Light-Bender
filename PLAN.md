@@ -63,7 +63,7 @@ D0 Manager ── owns PLAN.md / RULES.md / contracts.py / gates / merges
 
 | Gate | When | Acceptance |
 | --- | --- | --- |
-| 0 | Scaffold | `python main.py` opens 1600×900 core-profile window; ESC quits; `git remote -v` empty |
+| 0 | Scaffold | `python main.py` opens 1600×900 core-profile window; ESC quits; `origin` points at the private repo and `main` is pushed |
 | 1 | End Day 1 | Camera fixed 3/4 moves with spring follow; chamfered cubes render with edge outlines |
 | 2 | End Day 2 | Visible pure-black shadows; standing in light starts exposure drain; F2 overlay works |
 | 3 | End Day 3 | **Playable vertical slice**: Room 1 start→exit with all five verbs; contracts frozen |
@@ -98,8 +98,8 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 **Objective:** hold the design, own the gates, freeze contracts, merge, cut scope, write the viva material.
 **Depends on:** nothing. **Hands off to:** every department.
 
-- [ ] Repo scaffolded at the locked path; `git init -b main`; no remote added
-      → accepts: `git status` clean after first commit and `git remote -v` prints nothing
+- [ ] Repo scaffolded at the locked path; `git init -b main`; private `origin` added and `main` pushed
+      → accepts: `git status` clean, `git remote -v` shows only `origin`, and `origin/main` matches local `main`
 - [ ] Virtualenv created and dependencies installed
       → accepts: `python -c "import glfw, OpenGL, glm, numpy, miniaudio; print('ok')"` prints `ok`
 - [ ] `PLAN.md` and `RULES.md` written with all eight departments

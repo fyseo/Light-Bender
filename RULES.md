@@ -13,7 +13,7 @@
 5. **Definition of done** = it runs + its `→ accepts:` check visibly passes + a handoff note in the format from `PLAN.md` section 8. A checkbox without an observed acceptance test is not done.
 6. **Revert on gate failure.** If a merge breaks a gate, undo that department's last commit. Do not debug forward into the next stage.
 7. **Scope cuts come only from the manager**, using the cut ladder in `PLAN.md` section 6, top to bottom.
-8. **Never push to a remote.** `git remote -v` must stay empty. Local commits only.
+8. **Push only to the user's private repo.** `origin` is `https://github.com/fyseo/Light-Bender` (private). Never add a second remote, never force-push, and never commit `DIARY.md` or `.venv/`. If the remote has divergent history, stop and ask the manager.
 
 ## B. Rendering rules
 
@@ -58,3 +58,8 @@
 38. **Every commit must leave the game runnable.** A commit that breaks `python main.py` is reverted, not repaired later.
 39. **No generated caches committed** (`.venv/`, `__pycache__/`, `*.pyc`). See `.gitignore`.
 40. **Manager makes the final commit of each stage** and records the gate result in `PLAN.md`.
+
+## F. Diary
+
+41. **Keep `DIARY.md` current.** One short entry per working session: date, area, what changed, why, and any gotcha. It is gitignored, so it is the private working log — not documentation, not a deliverable.
+42. **Diary entries are written before the stage commit**, so the log never lags the code by more than one session.
