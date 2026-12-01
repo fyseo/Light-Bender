@@ -90,7 +90,13 @@ class Renderer:
 
     # -- lifecycle -----------------------------------------------------------
     def enable_lighting(self, bounds: tuple[float, float, float, float], size: int | None = None) -> None:
-        """Create the lightmap for a world-XZ bounds rectangle."""
+        """Create the lightmap for a world-XZ bounds rectangle.
+
+        Called again when the room sequence advances; the previous system's
+        framebuffers, textures and shaders are released first.
+        """
+        if self.lightmap is not None:
+            self.lightmap.destroy()
         self.lightmap = LightmapSystem(bounds, config.LIGHTMAP_SIZE if size is None else size)
 
     def set_light_environment(self, cones, casters, ambient: float = 0.0) -> None:

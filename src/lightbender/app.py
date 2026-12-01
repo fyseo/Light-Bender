@@ -4,8 +4,8 @@ Light is lethal, shadow is shelter, and the floor is the puzzle. The player
 must slide the room's block into the beam before the corridor is survivable.
 
 Controls: WASD move, mouse aim, LMB bolt, RMB grab/slide (wheel rotates while
-holding), Space dash, R restart room, F2 shadow overlay, F3 shadow-sense cue,
-F5 reload shaders, ESC quit.
+holding), Space dash, R restart room, N skip room, F2 shadow overlay,
+F3 shadow-sense cue, F5 reload shaders, ESC quit.
 """
 from __future__ import annotations
 
@@ -23,12 +23,14 @@ from lightbender.engine.camera import Camera
 from lightbender.engine.gl import hex_rgb, install_debug_callback
 from lightbender.engine.mesh import (
     SHADOW_BODY_EYE_OFFSETS,
+    Mesh,
     make_chamfered_box,
     make_floor,
     make_pillar,
     make_shadow_body,
 )
 from lightbender.engine.window import create_window
+from lightbender.engine.text import TextRenderer
 from lightbender.game.level import load_room
 from lightbender.game.state import GameState, StateMachine
 from lightbender.game.verbs import (
@@ -72,15 +74,20 @@ class App:
 
         width, height = glfw.get_framebuffer_size(self.window)
         self.renderer = Renderer(width, height)
+        self.text = TextRenderer(width, height)
         self.camera = Camera()
 
-        self.room_path = config.ROOT / "levels" / "room01.json"
+        if not config.ROOM_SEQUENCE:
+            raise RuntimeError("ROOM_SEQUENCE must contain at least one room")
+        self.room_index = 0
+        self.room_path = config.ROOM_DIR / config.ROOM_SEQUENCE[self.room_index]
         self.room = load_room(self.room_path)
         self.world = World(self.room)
         self.state = StateMachine()
         self.state.transition(GameState.PLAYING)
 
         self.time = 0.0
+        self.room_card_time_left = config.ROOM_CARD_SECONDS
         self.debug = False
         self.debug_lines = DebugLines(4096) if HAS_DEBUG_DRAW else None
         self._grabbing = False
@@ -88,7 +95,8 @@ class App:
 
         self.renderer.enable_lighting(self.room.bounds)
         self._sync_lighting(force=True)
-        self._build_scene()
+        self._build_shared_scene()
+        self._build_room_scene()
 
         self.camera.snap_to(self._focus())
         self.camera.begin_settle(1.2)
@@ -97,11 +105,8 @@ class App:
     def _focus(self) -> glm.vec3:
         return glm.vec3(self.world.player.pos.x, 0.9, self.world.player.pos.z)
 
-    def _build_scene(self) -> None:
-        span = self.room.bounds[1] - self.room.bounds[0] + 2.0
-        self.floor = Instance(
-            make_floor(span), glm.mat4(1.0), (1.0, 1.0, 1.0), mode=1, id=0.0
-        )
+    def _build_shared_scene(self) -> None:
+        """Meshes and instances that survive a room change."""
         self.player_mesh = Instance(
             make_shadow_body(),
             glm.mat4(1.0),
@@ -123,12 +128,36 @@ class App:
             for index in range(len(SHADOW_BODY_EYE_OFFSETS))
         ]
         self.bolt_mesh = make_pillar(0.07, 0.16, 6)
+        # Every lamp shares one pole and one orb; only the transforms differ.
+        self.lamp_pole_mesh = make_pillar(0.07, 2.2, 6)
+        self.lamp_orb_mesh = make_pillar(0.22, 0.34, 8)
+        # Room-owned meshes are freed when the sequence advances to a new room.
+        self._room_meshes: list[Mesh] = []
+
+    def _track_mesh(self, mesh: Mesh) -> Mesh:
+        self._room_meshes.append(mesh)
+        return mesh
+
+    def _build_room_scene(self) -> None:
+        """Rebuild room-owned instances and free the previous room's meshes."""
+        for mesh in self._room_meshes:
+            mesh.destroy()
+        self._room_meshes = []
+
+        span = self.room.bounds[1] - self.room.bounds[0] + 2.0
+        self.floor = Instance(
+            self._track_mesh(make_floor(span)),
+            glm.mat4(1.0),
+            (1.0, 1.0, 1.0),
+            mode=1,
+            id=0.0,
+        )
 
         self.wall_instances: list[Instance] = []
         for index, wall in enumerate(self.room.walls):
             self.wall_instances.append(
                 Instance(
-                    make_chamfered_box(wall.w, wall.h, wall.d, 0.05),
+                    self._track_mesh(make_chamfered_box(wall.w, wall.h, wall.d, 0.05)),
                     glm.translate(glm.mat4(1.0), glm.vec3(wall.x, wall.h * 0.5, wall.z)),
                     SLATE,
                     id=10.0 + index,
@@ -139,7 +168,9 @@ class App:
         for block in self.world.blocks:
             self.block_instances.append(
                 Instance(
-                    make_chamfered_box(block.size[0], 1.0, block.size[1], 0.06),
+                    self._track_mesh(
+                        make_chamfered_box(block.size[0], 1.0, block.size[1], 0.06)
+                    ),
                     glm.mat4(1.0),
                     VIOLET,
                     emissive=0.10,
@@ -153,7 +184,7 @@ class App:
         for lamp in self.world.lamps:
             self.lamp_poles.append(
                 Instance(
-                    make_pillar(0.07, 2.2, 6),
+                    self.lamp_pole_mesh,
                     glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 1.1, lamp.pos.z)),
                     SLATE_DARK,
                     id=300.0 + lamp.id,
@@ -161,7 +192,7 @@ class App:
             )
             self.lamp_orbs.append(
                 Instance(
-                    make_pillar(0.22, 0.34, 8),
+                    self.lamp_orb_mesh,
                     glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 2.35, lamp.pos.z)),
                     AMBER,
                     emissive=4.0,
@@ -171,7 +202,7 @@ class App:
             )
 
         self.exit_disc = Instance(
-            make_pillar(self.room.exit.radius, 0.06, 24),
+            self._track_mesh(make_pillar(self.room.exit.radius, 0.06, 24)),
             glm.translate(
                 glm.mat4(1.0), glm.vec3(self.room.exit.x, 0.03, self.room.exit.z)
             ),
@@ -180,6 +211,56 @@ class App:
             rim=EXIT_CYAN,
             id=950.0,
         )
+
+    # -- rooms ---------------------------------------------------------------
+    def _load_room(self, index: int) -> None:
+        """Load `config.ROOM_SEQUENCE[index]` and rebuild its world and visuals."""
+        if not 0 <= index < len(config.ROOM_SEQUENCE):
+            raise IndexError(
+                f"room index {index} outside 0..{len(config.ROOM_SEQUENCE) - 1}"
+            )
+        self.room_index = index
+        self.room_path = config.ROOM_DIR / config.ROOM_SEQUENCE[index]
+        self.room = load_room(self.room_path)
+        self.world = World(self.room)
+        self._grabbing = False
+        self._bolt_flash = 0.0
+        self.room_card_time_left = config.ROOM_CARD_SECONDS
+        self.renderer.screen_warn = 0.0
+        self.renderer.hud_show = 1.0
+        self.renderer.hud_exposure = self.world.player.meter.fraction
+        self.renderer.hud_dash = 1.0
+        self.renderer.reticle = (0.0, 0.0)
+        self.renderer.reticle_blocked = 0.0
+        self.renderer.enable_lighting(self.room.bounds)
+        self._sync_lighting(force=True)
+        self._build_room_scene()
+        self.camera.snap_to(self._focus())
+        self.camera.begin_settle(1.2)
+
+    def _advance_room(self) -> None:
+        """Enter the next room, or finish the sequence with VICTORY."""
+        cleared = self.room.name
+        next_index = self.room_index + 1
+        if next_index >= len(config.ROOM_SEQUENCE):
+            self.renderer.hud_show = 0.0
+            self.renderer.screen_warn = 0.0
+            self.state.transition(GameState.VICTORY)
+            print(f"[room] sequence complete after {cleared}")
+            return
+        self._load_room(next_index)
+        self.state.transition(GameState.PLAYING)
+        print(
+            f"[room] cleared {cleared} -> {self.room.name} "
+            f"({next_index + 1}/{len(config.ROOM_SEQUENCE)})"
+        )
+
+    def _skip_room(self) -> None:
+        """Debug: jump to the next room without solving this one."""
+        if self.room_index + 1 >= len(config.ROOM_SEQUENCE):
+            print("[room] already at the last room")
+            return
+        self._advance_room()
 
     # -- lighting ------------------------------------------------------------
     def _sync_lighting(self, force: bool = False) -> None:
@@ -196,6 +277,13 @@ class App:
         self.world = World(self.room)
         self.world.player.meter.reset(config.EXPOSURE_RESPAWN)
         self._grabbing = False
+        self.room_card_time_left = 0.0
+        self.renderer.screen_warn = 0.0
+        self.renderer.hud_show = 1.0
+        self.renderer.hud_exposure = self.world.player.meter.fraction
+        self.renderer.hud_dash = 1.0
+        self.renderer.reticle = (0.0, 0.0)
+        self.renderer.reticle_blocked = 0.0
         self._sync_lighting(force=True)
         self.camera.snap_to(self._focus())
         if not keep_state:
@@ -210,6 +298,8 @@ class App:
     def update(self, dt: float) -> None:
         self.time += dt
         self._bolt_flash = max(0.0, self._bolt_flash - dt * 2.0)
+        if self.state.state is not GameState.VICTORY:
+            self.room_card_time_left = max(0.0, self.room_card_time_left - dt)
 
         if self.state.state is GameState.DEAD:
             self.state.update(dt)
@@ -307,10 +397,15 @@ class App:
         self.renderer.reticle = (self.input.mouse[0], height - self.input.mouse[1])
         self.renderer.reticle_blocked = 1.0 if (aim is not None and world.is_lit_at(*aim)) else 0.0
 
-        # --- exit -----------------------------------------------------------
-        if world.at_exit() and not lit:
-            self.state.transition(GameState.VICTORY)
-            print(f"[room] VICTORY in {self.room.name}")
+        # --- exit + room skip -----------------------------------------------
+        # N takes precedence over reaching an exit in the same frame so one
+        # input/update can never advance two rooms.
+        room_index_before_skip = self.room_index
+        if self.input.pressed(glfw.KEY_N):
+            self._skip_room()
+        skipped_room = self.room_index != room_index_before_skip
+        if not skipped_room and world.at_exit() and not lit:
+            self._advance_room()
 
         # --- meta keys ------------------------------------------------------
         if self.input.pressed(glfw.KEY_R):
@@ -409,6 +504,47 @@ class App:
             aspect = self.renderer.width / max(1, self.renderer.height)
             self.debug_lines.draw(self.camera.view(), self.camera.projection(aspect))
 
+        self.text.resize(width, height)
+        card_color = hex_rgb("#DCE4E8")
+        if self.state.state is GameState.VICTORY:
+            self._draw_centered_text("SEQUENCE COMPLETE", height * 0.53, 4, card_color)
+            self._draw_centered_text(
+                "R TO RESTART FINAL ROOM", height * 0.53 - 46.0, 3,
+                tuple(channel * 0.75 for channel in card_color),
+            )
+        elif self.room_card_time_left > 0.0:
+            fade = min(1.0, self.room_card_time_left / 0.45)
+            color = tuple(channel * fade for channel in card_color)
+            room_count = len(config.ROOM_SEQUENCE)
+            self._draw_right_aligned_text(
+                f"ROOM {self.room_index + 1:02d}/{room_count:02d}", 27.0, 3, color
+            )
+            self._draw_right_aligned_text(self.room.name.upper(), 68.0, 5, color)
+
+    def _draw_right_aligned_text(
+        self,
+        text: str,
+        y: float,
+        size: int,
+        color: tuple[float, float, float],
+    ) -> None:
+        """Draw one bitmap-font line aligned to the lower-right safe margin."""
+        advance = 6 * size
+        x = max(0.0, self.text.width - len(text) * advance - 32.0)
+        self.text.draw(text, x, y, size, color)
+
+    def _draw_centered_text(
+        self,
+        text: str,
+        y: float,
+        size: int,
+        color: tuple[float, float, float],
+    ) -> None:
+        """Draw one bitmap-font line horizontally centred in the window."""
+        advance = 6 * size
+        x = max(0.0, (self.text.width - len(text) * advance) * 0.5)
+        self.text.draw(text, x, y, size, color)
+
     # -- QA ------------------------------------------------------------------
     def selftest(self, frames: int = 120) -> None:
         start = time.perf_counter()
@@ -446,4 +582,5 @@ class App:
             f"lit={lit_fraction * 100:.1f}% black={black_fraction * 100:.1f}% "
             f"ms_per_frame={per_frame:.2f} size={width}x{height}"
         )
+        self.text.destroy()
         glfw.terminate()

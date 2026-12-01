@@ -286,6 +286,8 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
       → accepts: full run completes in 10–15 min with 2–4 bleachouts for a first-timer
 - [ ] `N` skip-room and `G` god mode usable from any room
       → accepts: both work during the room-entry settle and after bleachout
+- [x] Explicit room play order and exit→next-room transition
+      → accepts: `config.ROOM_SEQUENCE` drives load order; reaching a dark exit loads the next room and rebuilds world, lightmap and meshes; the last room ends in `VICTORY`. Verified 2026-12-01 (`ROOM_SEQ_TEST_OK transitions=1 skip_exit_race=1 terminal=VICTORY replay_hud=ok`).
 
 ### D5 — Audio
 **Objective:** huge perceived polish, zero downloaded assets.
@@ -312,10 +314,10 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 **Objective:** make the rules readable and the world feel intentional.
 **Depends on:** D0 contracts (`Text`), D3 HUD state. **Hands off to:** D7.
 
-- [ ] 5×7 bitmap font generated as a numpy array → texture atlas in code
-      → accepts: glyphs A–Z, 0–9 and `.:!?-/` render without a font file
-- [ ] `engine/text.py` `draw(s, x, y, size, color)` with screen-space quads
-      → accepts: text stays pixel-aligned at 1280×720 and 1600×900
+- [x] 5×7 bitmap font generated as a numpy array → texture atlas in code
+      → accepts: glyphs A–Z, 0–9 and `.:!?-/` render without a font file; `TEXT_TEST_OK atlas=40x42 glyphs=43`
+- [x] `engine/text.py` `draw(s, x, y, size, color)` with screen-space quads
+      → accepts: text stays pixel-aligned at 1280×720 and 1600×900; hidden GL smoke passes at OpenGL 3.3
 - [ ] Diegetic exposure ring around the player (3-part cyan core = bolt ammo)
       → accepts: ring shrinks as exposure drops; no numeric health bar needed
 - [ ] Room name cards on entry ("THE LEVER") fading after 2s
@@ -449,7 +451,11 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 - Final hood/cloak silhouette (shoulder flare, hood proportions); chest core;
   cloak sway, bob, and dash trail.
 - Lamp shatter collapse + flicker visuals (the gameplay timer already exists).
-- Room name cards, title/ending cards, bitmap font (D6).
+- **D6 first pass now in code:** room-entry name card at lower-right, fading over
+  2s; the ending screen persists at sequence completion. Current copy is
+  functional (`SEQUENCE COMPLETE`, `R TO RESTART FINAL ROOM`), not final lore.
+  Remaining: title screen, final three-line lighthouse lore, card backing/ornament,
+  and a legibility/obstruction check against all five room layouts.
 - Ambient dust/mist particles.
 - Second-pass palette/contrast work after Gate 4 rooms exist.
 
@@ -466,6 +472,10 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   the **cyan eye colour is wrong**, it should be a **light grey** closer to the
   reference. Not changed yet; do it in the next visual pass. Silhouette detail is
   also deliberately deferred.
+- **2026-12-01:** first room-sequence UI pass uses a lower-right room-number/name
+  card with a 2s lifetime, keeping Room 1's lamp unobscured; sequence completion
+  uses a centered `SEQUENCE COMPLETE` card and `R TO RESTART FINAL ROOM` prompt.
+  Copy/layout are functional placeholders for the later D6 story/legibility pass.
 
 ---
 
@@ -572,3 +582,11 @@ entries.
   - First pass only: shoulder flare, hood proportions, chest core, cloak sway and dash trail remain open in §6d.
 - **Validation:** `MESH_TEST_OK vertices=576 triangles=192 base_radius=0.296`; all other module self-tests pass; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2623 edge_coverage=1.30% lit=54.1% black=45.9% ms_per_frame=5.59`. Screenshots (gitignored): `captures/shadowbody-spawn.png`, `captures/shadowbody-behind-wall.png`, closeups, and `captures/sense-r5.0-*` / `sense-r5.5-*`.
 - **Next:** Manual playtest of the new silhouette and 5.0 u sense radius; then Gate 4 room content; blocked by nothing.
+
+### Handoff — D0 room-sequence foundation + entry/ending cards — 2026-12-01
+- **Status:** complete
+- **Result:** Preserved and reviewed the interrupted room-sequence changes; added safe room progression, one-transition-per-frame handling, HUD reset on room load, procedural 5×7 text, a 2s lower-right entry card, and a persistent sequence-complete screen.
+- **Files / git:** `src/lightbender/app.py`, `src/lightbender/config.py`, `src/lightbender/render/renderer.py`, `src/lightbender/engine/text.py`, `README.md`, `PLAN.md`; committed with this entry.
+- **Notes:** `ROOM_SEQUENCE` currently contains only `room01.json`; the transition test uses Room 1 twice to exercise next-room and terminal behavior. Rooms 2–5 remain D4 content work. The card copy/layout are functional placeholders; final title/lore and obstruction checks remain in D6. Eye colour and silhouette were deliberately left unchanged per user request.
+- **Validation:** `TEXT_TEST_OK atlas=40x42 glyphs=43 vertices=24`; `TEXT_GL_SMOKE_OK hidden OpenGL 3.3 context init/draw/destroy`; `ROOM_SEQ_TEST_OK transitions=1 skip_exit_race=1 terminal=VICTORY replay_hud=ok`; all game/render module self-tests pass; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2623 edge_coverage=1.30% lit=54.1% black=45.9% ms_per_frame=4.94`; `compileall -q src/lightbender` and `git diff --check` clean. Captures (gitignored): `captures/room-entry-card.png`, `captures/ending-card.png`.
+- **Next:** Begin Gate 4 level content with Room 2 and Room 3 (D4), then verify the name-card placement against each layout; blocked by nothing.

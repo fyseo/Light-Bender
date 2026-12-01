@@ -28,7 +28,8 @@ python main.py
 | `F2` | Debug overlay (light cones, shadow quads, CPU hit test) |
 | `F3` | Toggle shadow-sense readability cue (diagnostic) |
 | `F5` | Hot-reload shaders |
-| `R` | Restart Room 1 (restores block, lamps, cooldowns; exposure 60) |
+| `R` | Restart the current room (restores block, lamps, cooldowns; exposure 60) |
+| `N` | Skip to the next room (debug; no-op on the last room) |
 
 ## Status
 

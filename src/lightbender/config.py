@@ -30,6 +30,14 @@ MAX_LAMPS = 6
 MAX_CASTERS = 8
 LIGHTMAP_SIZE = 1024
 
+# --- Rooms ------------------------------------------------------------------
+ROOM_DIR = ROOT / "levels"
+# Play order for the Gate 4 sequence. The manager appends a room here in the
+# same commit that adds its JSON, so ordering is explicit and a missing file
+# fails loudly at load instead of silently skipping a room (RULES D.34).
+ROOM_SEQUENCE: tuple[str, ...] = ("room01.json",)
+ROOM_CARD_SECONDS = 2.0
+
 # --- Player -----------------------------------------------------------------
 MOVE_SPEED = 5.4
 ACCEL = 40.0
