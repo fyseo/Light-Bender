@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-01 (post-Gate-3 playtest findings logged)
+> **Last updated:** 2026-12-01 (cross-tool handoff protocol; post-Gate-3 findings logged)
 
 ---
 
@@ -79,7 +79,7 @@ If a gate fails, **revert that department's last commit**. Do not debug forward 
 
 | Department | Owns | Forbidden (manager-only or other dept) |
 | --- | --- | --- |
-| D0 Manager | `PLAN.md`, `RULES.md`, `README.md`, `.gitignore`, `requirements.txt`, `main.py`, `src/lightbender/{app,config,contracts}.py` | everything else |
+| D0 Manager | `PLAN.md`, `RULES.md`, `README.md`, `AGENTS.md`, `.gitignore`, `requirements.txt`, `main.py`, `src/lightbender/{app,config,contracts}.py` | everything else |
 | D1 Engine | `src/lightbender/engine/**` except `audio.py`,`text.py`; `src/lightbender/core/**`; `shaders/core/**` | `config.py`, `contracts.py`, `render/**`, `world/**` |
 | D2 Shadow | `src/lightbender/render/{lightmap,shadow_volume}.py`, `shaders/lightmap.*` | `engine/**`, `world/**`, `contracts.py` |
 | D3 Gameplay | `src/lightbender/world/**`, `src/lightbender/game/{game_manager,states}.py`, `src/lightbender/tuning.py` | `render/**`, `engine/**`, `contracts.py` |
@@ -419,20 +419,29 @@ Do not start this before Gate 5 passes. It is a stretch, not a commitment.
 
 ---
 
-## 8. Handoff note template (append at the end of every department task)
+## 8. Handoff note template (one per meaningful task boundary)
+
+Write a handoff when a task is completed or paused before switching tools—not
+after every prompt or file edit. Entries go in §9, oldest first. The handoff is
+the shared cross-tool state; `DIARY.md` stays private and is not a substitute.
 
 ```markdown
-### Handoff — D<#>/<task> — <date>
-- Changed: <files, brief>
-- Acceptance: <the exact observable check that passed>
-- New assumptions: <anything another department must know>
-- Blocked on: <nothing | specific dept + reason>
-- Cut taken: <none | which rung of the ladder>
+### Handoff — <task> — <YYYY-MM-DD>
+- Status: complete | paused
+- Result: <goal → outcome>
+- Files / git: <changed files, brief>; <committed <hash> | uncommitted | no changes>
+- Notes: <decisions/constraints the next session must keep>
+- Validation: `<command>` → <result>; or <not run — why>
+- Next: <one concrete action>; blocked by <nothing | blocker>
+- Tool/model: <only when the exact model is known; omit otherwise>
 ```
 
 ---
 
 ## 9. Handoff log
+
+Entries are chronological, oldest first. Append new handoffs after the existing
+entries.
 
 ### Handoff — D1/engine-core — 2026-11-30
 - **Changed:** `src/lightbender/engine/{gl,shader,mesh,camera,fbo,window}.py`, `src/lightbender/core/{loop,input}.py`, `src/lightbender/render/renderer.py`, `src/lightbender/app.py`, `main.py`, `shaders/core/*.vert|frag`.
@@ -466,3 +475,11 @@ Do not start this before Gate 5 passes. It is a stretch, not a commitment.
 - **New assumptions:** block placement and rotation change the lightmap immediately; Room 1 begins on the beam; full room reconstruction is the reset path; F5 reloads shaders only.
 - **Blocked on:** none for Gate 3.
 - **Cut taken:** instant rotation (0.1s tween deferred); no Hazard runtime seam, level hot-reload, lamp glow polish, or room beyond Room 1 in this gate.
+
+### Handoff — D0/cross-tool handoff protocol — 2026-12-01
+- **Status:** complete
+- **Result:** Added an automatic session-start/end protocol for OpenCode and Copilot CLI, tightened the handoff template, and documented the log's oldest-first ordering.
+- **Files / git:** `AGENTS.md` (new), `PLAN.md`; committed with this entry.
+- **Notes:** `AGENTS.md` is loaded by both tools (`copilot instruction list` confirms). It is guidance, not an enforceable session hook; a first-turn task is what triggers it. `DIARY.md` remains private and is not the shared handoff. Template changes apply forward; the D1–D3 entries were left as written.
+- **Validation:** `copilot instruction list` → `AGENTS.md`; a fresh Copilot CLI task read `RULES.md`, `PLAN.md` §8–end, and ran `git status`/`git diff`; `git diff --check` clean. No code paths changed, so no game tests were run.
+- **Next:** Verify a fresh session appends a handoff on “wrap up,” then start the §6c fixes (wall light occlusion, bolt collision, dark readability); blocked by nothing.
