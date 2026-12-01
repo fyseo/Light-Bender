@@ -204,7 +204,7 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 - [x] F2 debug overlay: lamp cones, shadow quads, CPU hit result, lamp count
       → accepts: toggling F2 never changes gameplay state
       *2026-11-30 — `debug_draw.py`; `DEBUGBUILD_TEST_OK segments=23 pixels=688`; overlay toggles a flag only.*
-- [ ] `LightSource` consumed as a component; max 6 lamps, 8 casters enforced with a clear error
+- [ ] `LightSource` consumed as a component; max 6 lamps, 8 movable casters (blocks) enforced with a clear error. Walls are static occluders and do not count against the 8.
       → accepts: adding a 7th lamp raises `RuntimeError("MAX_LAMPS exceeded")`
       *Divergence, documented: D2 uses `shadow_volume.Cone` (the 2D floor projection). `contracts.LightSource` stays the 3D carry type; D3/D4 project it to a `Cone`. The max-6/max-8 guard is **not** implemented yet — assigned to D3.*
 - [ ] Sweeping lamp support (continuous cone rotation)
@@ -393,14 +393,17 @@ Owner: manager, resolved during Gate 3/4 once real rooms exist. **Do not change
 
 ## 6c. Post-Gate-3 playtest / bug backlog (2026-12-01)
 
-These are open follow-ups from the user's review after Gate 3. They are **not fixed or acceptance-tested yet**; keep them visible before expanding room content.
+These are follow-ups from the user's review after Gate 3. Keep them visible before expanding room content.
 
-- [ ] **Wall light occlusion — gameplay correctness.** Ordinary room walls currently appear not to block a lamp's light from reaching the player; the user reports being exposed and killed while standing behind a wall. Make walls participate in the planar shadow/lightmap path and in the matching CPU `is_lit()` exposure query. Keep rendered shadows and gameplay exposure in agreement.
+- [x] **Wall light occlusion — gameplay correctness.** Ordinary room walls currently appear not to block a lamp's light from reaching the player; the user reports being exposed and killed while standing behind a wall. Make walls participate in the planar shadow/lightmap path and in the matching CPU `is_lit()` exposure query. Keep rendered shadows and gameplay exposure in agreement.
   - **Accepts:** with a lamp and player separated by a normal wall, the intervening wall visibly shadows the player and prevents that lamp from draining exposure; moving clear of the wall restores exposure drain. Verify edges and multiple lamps for leaks, and preserve the existing block-caster behavior.
-- [ ] **Dark-scene readability — presentation / playability.** The user reports that geometry such as walls becomes impossible to see in shadow. Preserve the intended dangerous darkness, but provide enough visual information to identify walls and navigate. Do not assume textures alone solve this: completely black lighting may hide textured surfaces too. Evaluate a restrained ambient floor, silhouette/edge cues, or another non-gameplay-light cue.
+  - *2026-12-01 - `room_casters()` and `World.casters()` now prepend every wall footprint (CCW, axis-aligned) before block footprints, so the lightmap, `is_lit()`, and exposure read the same casters. Walls are static occluders; only blocks count against `MAX_CASTERS` (8). Room 1 still solves dark (`solved_lit=0.0%`), the direct route still bleaches. New level-test samples: behind a wall -> unlit, clear beside it -> lit.*
+- [x] **Dark-scene readability — presentation / playability.** The user reports that geometry such as walls becomes impossible to see in shadow. Preserve the intended dangerous darkness, but provide enough visual information to identify walls and navigate. Do not assume textures alone solve this: completely black lighting may hide textured surfaces too. Evaluate a restrained ambient floor, silhouette/edge cues, or another non-gameplay-light cue.
   - **Accepts:** in the darkest intended gameplay view, players can distinguish walls and nearby obstacles without mistaking the cue for safe illumination; review a screenshot and a short navigation playtest. Keep visual treatment separate from `is_lit()`/exposure truth unless explicitly designed otherwise.
-- [ ] **Bolt collision — gameplay correctness.** User reports that shadow-bolts/shots appear to pass through objects. Code review of `game/verbs.py::update_bolts()` found the current hit test checks lamp proximity only; no wall/block collision test is present. Add collision against solid room geometry so bolts cannot pass through walls or blocks, while retaining lamp-hit/shatter behavior.
+  - *2026-12-01 - "Shadow sense": `geometry.frag` adds a cool, player-proximity lift to non-floor geometry only, masked by `1 - lampLum`, so lit surfaces and the lightmap truth are untouched and floor shadow stays black. Tunables live in `config.py`; `F3` toggles it (diagnostic). Before/after captures: `captures/dark-before-*.png`, `captures/dark-after-v2-*.png`. Treated as a readability cue, not a safe zone. **Deliberate exception to B.17's pure-black shadow rule:** only non-floor geometry receives the lift; floor shadow pixels still tonemap to zero.*
+- [x] **Bolt collision — gameplay correctness.** User reports that shadow-bolts/shots appear to pass through objects. Code review of `game/verbs.py::update_bolts()` found the current hit test checks lamp proximity only; no wall/block collision test is present. Add collision against solid room geometry so bolts cannot pass through walls or blocks, while retaining lamp-hit/shatter behavior.
   - **Accepts:** fire at a lamp with a wall or block between: the bolt is stopped/removed at the first solid obstruction and does not hit the lamp; with a clear path, it reaches and shatters the lamp. Include high-speed/small-step cases to rule out tunneling.
+  - *2026-12-01 - `collision.segment_box_hit()` sweeps the bolt segment through oriented boxes; `update_bolts()` resolves the nearest hit among walls, live blocks, and padded lamp circles (solids win exact ties) and removes the bolt at contact. `_snap_lamp()` now also requires line of sight. The 0.6 u muzzle is clamped to the first solid contact so a thin wall in front of the player cannot be skipped, and the swept window is capped at the bolt's remaining lifetime. Verbs test covers wall/block obstruction, a muzzle-adjacent wall, a clear shot, a fast diagonal wall hit, an expiring moving bolt, and snap occlusion.*
 
 ---
 
@@ -483,3 +486,15 @@ entries.
 - **Notes:** `AGENTS.md` is loaded by both tools (`copilot instruction list` confirms). It is guidance, not an enforceable session hook; a first-turn task is what triggers it. `DIARY.md` remains private and is not the shared handoff. Template changes apply forward; the D1–D3 entries were left as written.
 - **Validation:** `copilot instruction list` → `AGENTS.md`; a fresh Copilot CLI task read `RULES.md`, `PLAN.md` §8–end, and ran `git status`/`git diff`; `git diff --check` clean. No code paths changed, so no game tests were run.
 - **Next:** Verify a fresh session appends a handoff on “wrap up,” then start the §6c fixes (wall light occlusion, bolt collision, dark readability); blocked by nothing.
+
+### Handoff - Post-Gate-3 §6c fixes - 2026-12-01
+- **Status:** complete
+- **Result:** Fixed all three §6c backlog items: walls now occlude lamp light in the rendered lightmap and in CPU `is_lit()`/exposure, bolts stop at walls and live blocks instead of passing through, and a `F3`-toggleable shadow-sense cue makes unlit walls readable without changing the gameplay light truth.
+- **Files / git:** `src/lightbender/game/{level,world,collision,verbs}.py`, `src/lightbender/render/renderer.py`, `src/lightbender/app.py`, `src/lightbender/config.py`, `shaders/core/geometry.frag`, `RULES.md`, `PLAN.md`, `README.md`, `docs/{LEVEL_FORMAT,D3_INTERFACE}.md`; committed with this entry.
+- **Notes:**
+  - Walls are static floor casters in both `room_casters()` and `World.casters()`; only movable blocks count against `MAX_CASTERS` (8). `RULES.md` B.11/B.17 and `docs/LEVEL_FORMAT.md` now state this.
+  - `collision.segment_box_hit()` is the shared swept test. `update_bolts()` picks the nearest wall/block/padded-lamp-circle hit, solids win ties, the 0.6 u muzzle is clamped to the first solid contact, and only remaining lifetime is swept. `_snap_lamp()` requires line of sight.
+  - Shadow-sense adds a cool proximity lift to **non-floor** geometry only, masked by `1 - lampLum`; floor shadow stays black and `is_lit()`/exposure are untouched. It is a documented, deliberate exception to B.17, not a safe zone.
+  - A read-only Copilot review caught the bolt-muzzle bypass; that and an expiring-bolt travel edge were fixed and covered by tests before commit.
+- **Validation:** `LEVEL_TEST_OK errors=6 direct_died=1 solved_left=100.0 solved_lit=0.0% cone_left=43.8%`; `COLLISION_TEST_OK slide=5.40 penetrations=0`; `VERBS_TEST_OK aim=ok grab=ok rotate=24 bolt=ok dash=4.50`; `ENTITY_TEST_OK`; `EXPOSURE_TEST_OK`; `SHADOW_TEST_OK mismatches=0`; `LIGHTMAP_TEST_OK ... agree=99.9%`; `DEBUGBUILD_TEST_OK segments=23 pixels=688`; `main.py --selftest` → `SELFTEST_OK frames=120 ... lit=54.1% black=45.9% ms_per_frame=5.02`. Screenshots (gitignored): `captures/dark-before-*.png` vs `captures/dark-after-v2-*.png`.
+- **Next:** Manual playtest of Room 1 darkness/navigation and wall-shadow edges, then start Gate 4 room content; blocked by nothing.

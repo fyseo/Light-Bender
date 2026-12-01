@@ -53,6 +53,13 @@ DASH_TIME = 0.18
 DASH_COOLDOWN = 1.2
 DASH_COST = 18.0
 
+# --- Readability ------------------------------------------------------------
+# Non-light cue: unlit geometry near the player gets a faint cool lift so walls
+# remain readable without pretending the area is lit or affecting is_lit().
+SHADOW_SENSE_RADIUS = 7.0
+SHADOW_SENSE_STRENGTH = 0.05
+SHADOW_SENSE_COLOR = (0.35, 0.55, 0.78)
+
 # --- Exposure ---------------------------------------------------------------
 EXPOSURE_MAX = 100.0
 # 30/s => 3.33 s from full to bleachout. At 22/s (4.55 s) no crossing in a

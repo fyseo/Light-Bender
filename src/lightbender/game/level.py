@@ -135,6 +135,17 @@ def _wall_aabb(wall: Wall) -> Bounds:
     return (wall.x - half_w, wall.x + half_w, wall.z - half_d, wall.z + half_d)
 
 
+def _wall_footprint(wall: Wall) -> list[Vec2]:
+    """Return an axis-aligned wall box as four corners, CCW in XZ."""
+    hw, hd = wall.w * 0.5, wall.d * 0.5
+    return [
+        (wall.x - hw, wall.z - hd),
+        (wall.x + hw, wall.z - hd),
+        (wall.x + hw, wall.z + hd),
+        (wall.x - hw, wall.z + hd),
+    ]
+
+
 def _block_footprint(block: BlockSpec) -> list[Vec2]:
     """Return the block's four corners, CCW in XZ, rotated about its centre."""
     half_w, half_d = block.w * 0.5, block.d * 0.5
@@ -372,13 +383,17 @@ def room_cones(room: Room) -> list[Cone]:
 
 
 def room_casters(room: Room) -> list[list[Vec2]]:
-    """Return the starting block footprints for the lightmap.
+    """Return every static wall and starting block footprint for the lightmap.
 
-    Walls never appear here: border walls sit outside the play area and the
-    interior stubs are only 1.2 u tall, below the camera's occluding height, so
-    they must not cast floor shadows.  Blocks are the only floor casters.
+    Walls are floor occluders even though they are short: the lightmap is a 2D
+    gameplay truth, so a wall that blocks movement between the player and a lamp
+    must also block that lamp's light.  Blocks remain the only *movable* casters
+    and stay subject to ``MAX_CASTERS``; walls are static geometry.
     """
-    return [_block_footprint(block) for block in room.blocks]
+    return [
+        *(_wall_footprint(wall) for wall in room.walls),
+        *(_block_footprint(block) for block in room.blocks),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +483,18 @@ def _selftest() -> None:
 
     cones = room_cones(room)
     starting_casters = room_casters(room)
+    assert len(starting_casters) == len(room.walls) + len(room.blocks), (
+        "room_casters must include every wall and block"
+    )
+    # A wall between the lamp and a point must shadow that point; the same wall
+    # must not darken a clear point beside it.
+    assert in_cone((9.5, 3.0), cones[0]), "wall-occlusion sample is outside the cone"
+    assert not is_lit((9.5, 3.0), cones, starting_casters, room.bounds), (
+        "wall does not occlude the lamp"
+    )
+    assert is_lit((9.5, 0.0), cones, starting_casters, room.bounds), (
+        "clear point was incorrectly shadowed"
+    )
 
     solution_block_pos: Vec2 = (-7.0, -7.0)
     moved_room = copy.deepcopy(room)

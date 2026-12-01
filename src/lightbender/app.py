@@ -298,6 +298,11 @@ class App:
             self._restart()
         if self.input.pressed(glfw.KEY_F2):
             self.debug = not self.debug
+        if self.input.pressed(glfw.KEY_F3):
+            self.renderer.sense_enabled = not self.renderer.sense_enabled
+            print(
+                f"[render] shadow sense {'on' if self.renderer.sense_enabled else 'off'}"
+            )
         if self.input.pressed(glfw.KEY_F5):
             self.renderer.reload_shaders()
             print("[shader] reloaded from disk")
@@ -315,6 +320,7 @@ class App:
     def _sync_visuals(self) -> None:
         world = self.world
         player = world.player
+        self.renderer.sense_pos = glm.vec2(player.pos.x, player.pos.z)
         self.player_mesh.model = glm.translate(glm.mat4(1.0), player.pos) * glm.rotate(
             player.facing, glm.vec3(0.0, 1.0, 0.0)
         )

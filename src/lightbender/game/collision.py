@@ -26,6 +26,48 @@ class Box:
     angle: float = 0.0
 
 
+def segment_box_hit(
+    a: tuple[float, float], b: tuple[float, float], box: Box
+) -> float | None:
+    """Return the first segment parameter where ``a``→``b`` hits ``box``.
+
+    The segment and box use world XZ coordinates. The segment is transformed
+    into box-local space using the same inverse rotation as the other box
+    collision routines, then intersected with the local axis-aligned slabs.
+    Returns ``0.0`` when the segment starts inside or on the box, otherwise
+    the smallest hit ``t`` in ``[0, 1]``; returns None when there is no hit.
+    """
+    center_x = float(box.center[0])
+    center_z = float(box.center[1])
+    inverse_angle = -float(box.angle)
+    ax, az = _rotate(float(a[0]) - center_x, float(a[1]) - center_z, inverse_angle)
+    bx, bz = _rotate(float(b[0]) - center_x, float(b[1]) - center_z, inverse_angle)
+    dx = bx - ax
+    dz = bz - az
+    hx = abs(float(box.half[0]))
+    hz = abs(float(box.half[1]))
+
+    t_enter = -math.inf
+    t_exit = math.inf
+    for origin, delta, half in ((ax, dx, hx), (az, dz, hz)):
+        if delta == 0.0:
+            if origin < -half or origin > half:
+                return None
+            continue
+        near = (-half - origin) / delta
+        far = (half - origin) / delta
+        if near > far:
+            near, far = far, near
+        t_enter = max(t_enter, near)
+        t_exit = min(t_exit, far)
+        if t_enter > t_exit:
+            return None
+
+    if t_exit < 0.0 or t_enter > 1.0:
+        return None
+    return max(0.0, t_enter)
+
+
 def _clamp(value: float, lo: float, hi: float) -> float:
     """Clamp ``value`` to [lo, hi]."""
     return lo if value < lo else hi if value > hi else value
@@ -273,6 +315,21 @@ def _run_checks() -> None:
         result = move_and_slide(pos, delta, radius, [rand_box])
         assert math.isfinite(result[0]) and math.isfinite(result[1]), f"non-finite {result}"
         assert not overlaps_any(result, radius, [rand_box]), f"penetration after random case {result} {rand_box}"
+
+    # Segment-vs-OBB: entry, endpoint, reverse, start-inside, zero-length,
+    # miss, and a rotated box (entry at the 45-degree corner).
+    assert segment_box_hit((0.0, 0.0), (4.0, 0.0), box) == 0.375
+    assert segment_box_hit((4.0, 0.0), (0.0, 0.0), box) == 0.375
+    assert segment_box_hit((0.0, 0.0), (1.5, 0.0), box) == 1.0
+    assert segment_box_hit((2.0, 0.0), (4.0, 0.0), box) == 0.0
+    assert segment_box_hit((2.0, 0.0), (2.0, 0.0), box) == 0.0
+    assert segment_box_hit((2.0, 1.0), (2.0, 1.0), box) is None
+    assert segment_box_hit((0.0, 0.0), (0.0, 0.0), box) is None
+    assert segment_box_hit((0.0, 1.0), (4.0, 1.0), box) is None
+    rot_hit = segment_box_hit((0.0, 0.0), (3.0, 0.0), rot)
+    assert rot_hit is not None and abs(rot_hit - (2.0 - math.sqrt(0.5)) / 3.0) < 1e-9, (
+        f"rotated entry t={rot_hit}"
+    )
 
     # snap_to_cell sanity (round half up to nearest cell).
     assert snap_to_cell((0.49, 0.51)) == (0, 1)

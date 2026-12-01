@@ -250,7 +250,8 @@ Schema (all fields required unless marked optional):
 
 `load_room(path) -> Room` raises `LevelError(message)` with the **offending
 field and value** on: missing key, wrong type, spawn/exit outside bounds, wall or
-block out of bounds, overlapping walls, more than `MAX_LAMPS`/`MAX_CASTERS`,
+block out of bounds, overlapping walls, more than `MAX_LAMPS` lamps or
+`MAX_CASTERS` movable blocks,
 `cone_deg` outside 1..360, `range <= 0`.
 
 `Room` exposes plain lists; the manager turns them into entities. `docs/LEVEL_FORMAT.md`

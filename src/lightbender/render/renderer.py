@@ -75,6 +75,12 @@ class Renderer:
         self._cones: list = []
         self._casters: list = []
         self.screen_warn = 0.0
+        # Shadow-sense readability cue (cosmetic; never affects is_lit()).
+        self.sense_enabled = True
+        self.sense_pos = glm.vec2(0.0, 0.0)
+        self.sense_radius = float(config.SHADOW_SENSE_RADIUS)
+        self.sense_strength = float(config.SHADOW_SENSE_STRENGTH)
+        self.sense_color = glm.vec3(*config.SHADOW_SENSE_COLOR)
         # HUD state, pushed by the game each frame. All procedural: no textures.
         self.hud_show = 0.0
         self.hud_exposure = 1.0
@@ -168,12 +174,23 @@ class Renderer:
             shader.set_float("uLightStrength", self.light_strength)
             shader.set_float("uLightAdd", self.light_add)
             shader.set_float("uPenumbra", 0.0)
+            shader.set_vec2("uSensePos", self.sense_pos)
+            shader.set_float("uSenseRadius", self.sense_radius)
+            shader.set_float(
+                "uSenseStrength",
+                self.sense_strength if self.sense_enabled else 0.0,
+            )
+            shader.set_vec3("uSenseColor", self.sense_color)
         else:
             shader.set_int("uUseLightmap", 0)
             shader.set_float("uAmbient", 1.0)
             shader.set_float("uLightStrength", 0.0)
             shader.set_float("uLightAdd", 0.0)
             shader.set_float("uPenumbra", 0.0)
+            shader.set_vec2("uSensePos", self.sense_pos)
+            shader.set_float("uSenseRadius", self.sense_radius)
+            shader.set_float("uSenseStrength", 0.0)
+            shader.set_vec3("uSenseColor", self.sense_color)
 
         for instance in instances:
             shader.set_mat4("uModel", instance.model)

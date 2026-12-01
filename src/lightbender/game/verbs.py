@@ -18,6 +18,7 @@ from lightbender.game.collision import (
     circle_penetration,
     move_and_slide,
     overlaps_any,
+    segment_box_hit,
     snap_to_cell,
 )
 from lightbender.game.entities import Block, Bolt, Lamp, Player
@@ -392,16 +393,26 @@ def try_rotate(world, notches: int) -> bool:
 
 # --- 4. bolt ------------------------------------------------------------------
 
+def _solid_boxes(world) -> list[Box]:
+    """Return walls and live block boxes used for bolt and snap occlusion."""
+    return [
+        *world.walls,
+        *(box_from_block(block) for block in world.blocks if getattr(block, "alive", True)),
+    ]
+
+
 def _snap_lamp(world, px: float, pz: float, dirx: float, dirz: float) -> Lamp | None:
-    """Closest live lamp inside the snap cone/range of the aim direction."""
+    """Closest live, unobstructed lamp inside the snap cone and range."""
     cone_rad = math.radians(BOLT_SNAP_CONE_DEG)
     best: Lamp | None = None
     best_dist = math.inf
     for lamp in world.lamps:
         if not getattr(lamp, "alive", True):
             continue
-        lx = float(lamp.pos.x) - px
-        lz = float(lamp.pos.z) - pz
+        lamp_x = float(lamp.pos.x)
+        lamp_z = float(lamp.pos.z)
+        lx = lamp_x - px
+        lz = lamp_z - pz
         dist = math.hypot(lx, lz)
         if dist < _EPS or dist > BOLT_SNAP_RANGE + _EPS:
             continue
@@ -409,6 +420,11 @@ def _snap_lamp(world, px: float, pz: float, dirx: float, dirz: float) -> Lamp | 
         uz = lz / dist
         dot = max(-1.0, min(1.0, ux * dirx + uz * dirz))
         if math.acos(dot) > cone_rad + 1e-12:
+            continue
+        if any(
+            segment_box_hit((px, pz), (lamp_x, lamp_z), box) is not None
+            for box in _solid_boxes(world)
+        ):
             continue
         if dist < best_dist:
             best = lamp
@@ -421,10 +437,11 @@ def try_bolt(world, aim) -> Bolt | None:
 
     Returns None (nothing changes) if ``player.bolt_cooldown > 0`` or the
     meter cannot spend BOLT_COST. Direction = normalize(aim - player.xz);
-    among lamps within BOLT_SNAP_CONE_DEG of that direction and
+    among unobstructed lamps within BOLT_SNAP_CONE_DEG of that direction and
     BOLT_SNAP_RANGE of the player, the closest is re-aimed at its XZ centre.
-    Spawns at player.xz + dir*0.6 (y=0), vel = dir * BOLT_SPEED, life = 0.6,
-    owner_id = player.id; appended to world.bolts;
+    Spawns at player.xz + dir*0.6 (y=0), clamped to the near face of any solid
+    so a thin wall in front of the player cannot be skipped, vel = dir *
+    BOLT_SPEED, life = 0.6, owner_id = player.id; appended to world.bolts;
     ``player.bolt_cooldown = BOLT_COOLDOWN``.
     """
     player = world.player
@@ -450,8 +467,17 @@ def try_bolt(world, aim) -> Bolt | None:
     if not player.meter.spend(BOLT_COST):
         return None
 
-    spx = px + dirx * BOLT_SPAWN_OFFSET
-    spz = pz + dirz * BOLT_SPAWN_OFFSET
+    muzzle_x = px + dirx * BOLT_SPAWN_OFFSET
+    muzzle_z = pz + dirz * BOLT_SPAWN_OFFSET
+    # The first swept hit starts at the muzzle, so spawning past a thin wall
+    # would let the bolt skip it. Clamp the muzzle to the first solid contact.
+    muzzle_scale = 1.0
+    for box in _solid_boxes(world):
+        t = segment_box_hit((px, pz), (muzzle_x, muzzle_z), box)
+        if t is not None:
+            muzzle_scale = min(muzzle_scale, t)
+    spx = px + dirx * BOLT_SPAWN_OFFSET * muzzle_scale
+    spz = pz + dirz * BOLT_SPAWN_OFFSET * muzzle_scale
     bolt = Bolt(
         id=world.new_id(),
         pos=glm.vec3(spx, 0.0, spz),
@@ -660,32 +686,85 @@ def _vel_from_displacement(actual_dx: float, actual_dz: float, dt: float) -> glm
 
 # --- 7. bolt stepping ---------------------------------------------------------
 
-def update_bolts(world, dt: float) -> None:
-    """Advance bolts; shatter lamps on hit (+0.15 u pad); filter the list.
+def _segment_circle_hit(
+    a: tuple[float, float],
+    b: tuple[float, float],
+    center: tuple[float, float],
+    radius: float,
+) -> float | None:
+    """Return the earliest ``t`` where segment ``a``→``b`` hits a circle."""
+    dx = float(b[0]) - float(a[0])
+    dz = float(b[1]) - float(a[1])
+    fx = float(a[0]) - float(center[0])
+    fz = float(a[1]) - float(center[1])
+    radius = abs(float(radius))
+    c = fx * fx + fz * fz - radius * radius
+    if c <= 0.0:
+        return 0.0
 
-    Hit test: distance from bolt XZ to lamp XZ < BOLT_HIT_RADIUS + BOLT_HIT_PAD
-    (0.35 + 0.15). On hit ``lamp.shatter()``, remove the bolt, print
-    ``[bolt] lamp {id} shattered``. Bolts with ``alive == False`` are removed;
-    filtered list written back to ``world.bolts``.
+    quadratic = dx * dx + dz * dz
+    if quadratic == 0.0:
+        return None
+    linear = 2.0 * (fx * dx + fz * dz)
+    discriminant = linear * linear - 4.0 * quadratic * c
+    if discriminant < 0.0:
+        return None
+    t = (-linear - math.sqrt(discriminant)) / (2.0 * quadratic)
+    return t if 0.0 <= t <= 1.0 else None
+
+
+def update_bolts(world, dt: float) -> None:
+    """Advance bolts and resolve the earliest swept hit against lamps/solids.
+
+    Lamps use the existing ``BOLT_HIT_RADIUS + BOLT_HIT_PAD`` circle radius;
+    walls and live blocks use segment-vs-oriented-box hits. The closest
+    collision wins, with solids taking precedence on an exact tie. Only travel
+    inside the bolt's remaining lifetime is tested, so an expiring bolt cannot
+    hit past its life. Hit or expired bolts are removed, and the existing bolt
+    list is filtered in place.
     """
     kept: list[Bolt] = []
     hit_radius = BOLT_HIT_RADIUS + BOLT_HIT_PAD
+    solid_boxes = _solid_boxes(world)
     for bolt in list(world.bolts):
+        start = (float(bolt.pos.x), float(bolt.pos.z))
+        life_before = float(bolt.life)
         bolt.update(dt, world)
-        removed = False
-        if bolt.alive:
-            bx = float(bolt.pos.x)
-            bz = float(bolt.pos.z)
-            for lamp in world.lamps:
-                if not getattr(lamp, "alive", True):
-                    continue
-                dist = math.hypot(bx - float(lamp.pos.x), bz - float(lamp.pos.z))
-                if dist < hit_radius:
-                    lamp.shatter()
-                    removed = True
-                    print(f"[bolt] lamp {lamp.id} shattered")
-                    break
-        if removed or not bolt.alive:
+        travel = min(float(dt), max(0.0, life_before))
+        end = (
+            start[0] + float(bolt.vel.x) * travel,
+            start[1] + float(bolt.vel.z) * travel,
+        )
+
+        # Solids are considered first so they occlude lamps when hit at the
+        # exact same segment parameter.
+        nearest: tuple[float, Lamp | None] | None = None
+        for box in solid_boxes:
+            t = segment_box_hit(start, end, box)
+            if t is not None and (nearest is None or t < nearest[0]):
+                nearest = (t, None)
+        for lamp in world.lamps:
+            if not getattr(lamp, "alive", True):
+                continue
+            center = (float(lamp.pos.x), float(lamp.pos.z))
+            t = _segment_circle_hit(start, end, center, hit_radius)
+            if t is not None and (nearest is None or t < nearest[0]):
+                nearest = (t, lamp)
+
+        if nearest is not None:
+            hit_t, lamp = nearest
+            bolt.pos = glm.vec3(
+                start[0] + (end[0] - start[0]) * hit_t,
+                0.0,
+                start[1] + (end[1] - start[1]) * hit_t,
+            )
+            if lamp is not None:
+                lamp.shatter()
+                print(f"[bolt] lamp {lamp.id} shattered")
+            else:
+                print("[bolt] blocked")
+            continue
+        if not bolt.alive:
             continue
         kept.append(bolt)
     # Mutate in place (preserve list identity) and write back.
@@ -886,6 +965,92 @@ def _run_checks() -> float:
     # re-aimed exactly at lamp XZ centre: velocity direction == (1,0) unit
     assert abs(snap_bolt.vel.x - BOLT_SPEED) < 1e-6 and abs(snap_bolt.vel.z) < 1e-6, \
         f"lamp snap failed: {snap_bolt.vel}"
+
+    # A wall blocks snap acquisition and prevents a bolt from reaching a lamp.
+    behind_wall_player = _make_player(0.0, 0.0, value=50.0)
+    behind_wall_lamp = _make_lamp(90, 3.0, 0.0)
+    snap_wall = Box(center=(1.5, 0.0), half=(0.1, 0.8))
+    behind_wall_world = _FakeWorld(
+        behind_wall_player, lamps=[behind_wall_lamp], walls=[snap_wall]
+    )
+    off_axis = (math.cos(math.radians(5.0)), math.sin(math.radians(5.0)))
+    assert _snap_lamp(behind_wall_world, 0.0, 0.0, *off_axis) is None, \
+        "snap selected lamp behind wall"
+    blocked_bolt = try_bolt(behind_wall_world, (3.0, 0.0))
+    assert blocked_bolt is not None, "wall test bolt not fired"
+    for _ in range(10):
+        update_bolts(behind_wall_world, 1.0 / 60.0)
+        if not behind_wall_world.bolts:
+            break
+    assert not behind_wall_world.bolts, "wall did not remove bolt"
+    assert behind_wall_lamp.shatter_left == 0.0, "wall-blocked bolt shattered lamp"
+
+    # A live block is also solid to bolts, even though it remains a valid target.
+    behind_block_player = _make_player(0.0, 0.0, value=50.0)
+    behind_block_lamp = _make_lamp(91, 3.0, 0.0)
+    blocker = _make_block(92, 1.5, 0.0, size=(0.2, 1.6))
+    behind_block_world = _FakeWorld(
+        behind_block_player, blocks=[blocker], lamps=[behind_block_lamp]
+    )
+    assert try_bolt(behind_block_world, (3.0, 0.0)) is not None
+    for _ in range(10):
+        update_bolts(behind_block_world, 1.0 / 60.0)
+        if not behind_block_world.bolts:
+            break
+    assert not behind_block_world.bolts, "block did not remove bolt"
+    assert behind_block_lamp.shatter_left == 0.0, "block-blocked bolt shattered lamp"
+
+    # A fast diagonal bolt still hits a narrow wall during one fixed step.
+    diagonal_world = _FakeWorld(
+        _make_player(), walls=[Box(center=(0.18, 0.18), half=(0.02, 0.02))]
+    )
+    diagonal_speed = BOLT_SPEED / math.sqrt(2.0)
+    diagonal_world.bolts.append(
+        Bolt(
+            id=diagonal_world.new_id(),
+            pos=glm.vec3(0.0, 0.0, 0.0),
+            radius=0.0,
+            vel=glm.vec3(diagonal_speed, 0.0, diagonal_speed),
+            life=BOLT_LIFE,
+            owner_id=diagonal_world.player.id,
+        )
+    )
+    update_bolts(diagonal_world, 1.0 / 60.0)
+    assert not diagonal_world.bolts, "fast diagonal bolt tunneled through wall"
+
+    # The 0.6 u muzzle offset must not spawn a bolt past a thin wall in front.
+    muzzle_lamp = _make_lamp(93, 3.0, 0.0)
+    muzzle_world = _FakeWorld(
+        _make_player(0.0, 0.0, value=50.0),
+        lamps=[muzzle_lamp],
+        walls=[Box(center=(0.45, 0.0), half=(0.03, 0.8))],
+    )
+    muzzle_bolt = try_bolt(muzzle_world, (3.0, 0.0))
+    assert muzzle_bolt is not None, "muzzle-wall bolt not fired"
+    assert float(muzzle_bolt.pos.x) < 0.45, "bolt spawned past the thin wall"
+    for _ in range(3):
+        update_bolts(muzzle_world, 1.0 / 60.0)
+        if not muzzle_world.bolts:
+            break
+    assert not muzzle_world.bolts, "muzzle wall did not remove bolt"
+    assert muzzle_lamp.shatter_left == 0.0, "muzzle wall bolt shattered lamp"
+
+    # A bolt may only travel inside its remaining lifetime.
+    expired_lamp = _make_lamp(94, 3.0, 0.0)
+    expired_world = _FakeWorld(_make_player(), lamps=[expired_lamp])
+    expired_world.bolts.append(
+        Bolt(
+            id=expired_world.new_id(),
+            pos=glm.vec3(0.0, 0.0, 0.0),
+            radius=0.0,
+            vel=glm.vec3(BOLT_SPEED, 0.0, 0.0),
+            life=0.001,
+            owner_id=expired_world.player.id,
+        )
+    )
+    update_bolts(expired_world, 1.0)
+    assert not expired_world.bolts, "expired bolt was not removed"
+    assert expired_lamp.shatter_left == 0.0, "expired bolt hit past its lifetime"
 
     # bolt shatters a lamp (generous +0.15 hitbox), prints, removes bolt
     player9 = _make_player(0.0, 0.0, value=50.0)

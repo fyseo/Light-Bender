@@ -33,6 +33,12 @@ uniform float uLightStrength;
 uniform float uLightAdd;   // warm additive pool, independent of base albedo
 uniform float uPenumbra;   // 0..1 tint band, cosmetic only
 
+// Shadow-sense readability: a cool, proximity-only lift on unlit geometry.
+uniform vec2 uSensePos;
+uniform float uSenseRadius;
+uniform float uSenseStrength;
+uniform vec3 uSenseColor;
+
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCameraPos - vWorldPos);
@@ -61,6 +67,17 @@ void main() {
     vec3 color = lit * vAO + uRimColor * (rim * lampLum);
     color += lamp * uLightAdd;
     color += base * uEmissive;
+
+    // Near the player, lift unlit geometry just enough to read its form. The
+    // floor (mode 1) is excluded so shadowed floor stays black; the cue fades
+    // with distance and disappears in lamp light. It is cosmetic only.
+    if (uMode != 1) {
+        float sense_dist = length(vWorldPos.xz - uSensePos);
+        float sense_zone = 1.0 - smoothstep(uSenseRadius * 0.25, uSenseRadius, sense_dist);
+        float sense_mask = sense_zone * (1.0 - clamp(lampLum, 0.0, 1.0));
+        float sense_form = 0.65 + 0.35 * max(N.y, 0.0);
+        color += uSenseColor * uSenseStrength * sense_mask * sense_form;
+    }
 
     // Cosmetic violet penumbra rim around lit pools. Never used for damage.
     color += vec3(0.60, 0.42, 1.0) * uPenumbra * 0.12;

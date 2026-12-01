@@ -54,7 +54,9 @@ each other (touching edges are allowed).
 | `angle_deg` | float | degrees | Rotation around the centre; must be a multiple of `15`. |
 
 The rotated 4-corner footprint must be **fully inside** `bounds`. Blocks are the
-only floor casters (`room_casters`); walls never cast floor shadows.
+only *movable* floor casters and count against `MAX_CASTERS`; walls are static
+floor casters too, so a wall between the player and a lamp blocks that lamp's
+light.
 
 ### `lamps[i]`
 
@@ -68,7 +70,8 @@ only floor casters (`room_casters`); walls never cast floor shadows.
 | `color` | `[float, float, float]` | linear RGB | Three channels, each in `0 .. 1`. |
 
 `room_cones` converts each lamp to `shadow_volume.Cone(pos, dir, cone_deg, range)`.
-`room_casters` returns the starting block footprints as CCW convex polygons in XZ.
+`room_casters` returns every wall footprint and every starting block footprint
+as CCW convex polygons in XZ.
 
 ## Validation and limits
 

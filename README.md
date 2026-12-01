@@ -26,6 +26,7 @@ python main.py
 | Wheel (while holding) | Rotate a block in 15° steps |
 | `Space` | Shadow-dash — needs a dark landing zone, costs 18 exposure |
 | `F2` | Debug overlay (light cones, shadow quads, CPU hit test) |
+| `F3` | Toggle shadow-sense readability cue (diagnostic) |
 | `F5` | Hot-reload shaders |
 | `R` | Restart Room 1 (restores block, lamps, cooldowns; exposure 60) |
 

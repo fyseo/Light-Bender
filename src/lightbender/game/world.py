@@ -93,7 +93,22 @@ class World:
         return [lamp.cone() for lamp in self.lamps if lamp.alive]
 
     def casters(self):
-        return [block.footprint() for block in self.blocks if block.alive]
+        return [
+            *(self._wall_footprint(wall) for wall in self.walls),
+            *(block.footprint() for block in self.blocks if block.alive),
+        ]
+
+    @staticmethod
+    def _wall_footprint(box: Box) -> list[tuple[float, float]]:
+        """Return an axis-aligned wall collision box as four CCW XZ corners."""
+        cx, cz = box.center
+        hx, hz = box.half
+        return [
+            (cx - hx, cz - hz),
+            (cx + hx, cz - hz),
+            (cx + hx, cz + hz),
+            (cx - hx, cz + hz),
+        ]
 
     def is_lit_at(self, x: float, z: float) -> bool:
         return lit_count((x, z), self.cones(), self.casters(), self.bounds) > 0
