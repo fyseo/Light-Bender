@@ -56,7 +56,7 @@ DASH_COST = 18.0
 # --- Readability ------------------------------------------------------------
 # Non-light cue: unlit geometry near the player gets a faint cool lift so walls
 # remain readable without pretending the area is lit or affecting is_lit().
-SHADOW_SENSE_RADIUS = 7.0
+SHADOW_SENSE_RADIUS = 5.0
 SHADOW_SENSE_STRENGTH = 0.05
 SHADOW_SENSE_COLOR = (0.35, 0.55, 0.78)
 

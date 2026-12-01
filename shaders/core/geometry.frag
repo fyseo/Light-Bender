@@ -73,7 +73,7 @@ void main() {
     // with distance and disappears in lamp light. It is cosmetic only.
     if (uMode != 1) {
         float sense_dist = length(vWorldPos.xz - uSensePos);
-        float sense_zone = 1.0 - smoothstep(uSenseRadius * 0.25, uSenseRadius, sense_dist);
+        float sense_zone = pow(1.0 - smoothstep(uSenseRadius * 0.25, uSenseRadius, sense_dist), 2.0);
         float sense_mask = sense_zone * (1.0 - clamp(lampLum, 0.0, 1.0));
         float sense_form = 0.65 + 0.35 * max(N.y, 0.0);
         color += uSenseColor * uSenseStrength * sense_mask * sense_form;

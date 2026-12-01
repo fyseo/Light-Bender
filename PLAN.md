@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-01 (cross-tool handoff protocol; post-Gate-3 findings logged)
+> **Last updated:** 2026-12-01 (post-Gate-3 fixes; shadow-body first pass + sense tuning)
 
 ---
 
@@ -407,6 +407,62 @@ These are follow-ups from the user's review after Gate 3. Keep them visible befo
 
 ---
 
+## 6d. Visual identity brief (2026-12-01)
+
+This is the persistent record for visual/design decisions, including work that
+is **not implemented yet**. Update it when a choice is made; do not leave design
+intent only in chat. The reference image the user shared is mood only (licensed
+stock) — nothing is copied, and all geometry stays procedural per B.14.
+
+### Locked direction
+
+- **Player:** an abstract hooded shadow-body, not a humanoid character. No legs;
+  a cloak that tapers into a ragged hem dissolving into the floor; a forward
+  hood (+Z at facing 0) so facing reads. Two faint cyan eyes under the hood.
+  Base footprint <= the 0.35 u collision radius; the cloak may flare above the
+  1.2 u wall height. Dark cloth plus a small emissive core; the cyan→hot
+  exposure shift belongs on the core/eyes, not the cloth. The player still never
+  casts a shadow (C.27).
+  *First pass built 2026-12-01: `engine/mesh.py::make_shadow_body()`, 576 verts /
+  192 tris, base radius 0.296 u, eye anchors at `SHADOW_BODY_EYE_OFFSETS`. Two
+  small emissive eye instances carry the cyan→hot shift; the cloth stays `CLOTH`.*
+- **Palette roles:** cyan = player/core; violet = movable blocks; amber = lamps;
+  slate = architecture; cyan-white = exit. Enforce these roles in new content.
+- **Shadow-sense:** cosmetic proximity lift on non-floor geometry only; never
+  feeds `is_lit()`. Soft quadratic falloff, radius tuned in the 5.0–5.5 u range,
+  low strength. `F3` toggles it.
+  *2026-12-01: quadratic falloff shipped; 5.0 u chosen after comparing 5.0/5.5
+  captures (`captures/sense-r5.*`). 5.5 remains a one-line fallback if 5.0 feels
+  too dark in playtest.*
+- **Exposure ring:** D6 status UI around the player, deliberately separate from
+  shadow-sense. The vision circle must never imply "safe".
+- **Blocks:** chamfered violet prisms with a top-face orientation mark so 15°
+  rotation reads; held/valid-placement feedback. The shadow-preview ghost is
+  still required and is on the "never cut" list.
+- **Bolt:** small cyan projectile with a short trail/glow and an impact flash.
+- **Exit:** cyan goal marker that reads as "the way out" (frame/arch or pulse).
+
+### Open / not scheduled
+
+- Final hood/cloak silhouette (shoulder flare, hood proportions); chest core;
+  cloak sway, bob, and dash trail.
+- Lamp shatter collapse + flicker visuals (the gameplay timer already exists).
+- Room name cards, title/ending cards, bitmap font (D6).
+- Ambient dust/mist particles.
+- Second-pass palette/contrast work after Gate 4 rooms exist.
+
+### Decision log
+
+- **2026-12-01:** user approved the abstract hooded shadow-body direction;
+  reference is mood only. Eyes: two faint cyan points (first option, tweak
+  later). Exposure ring and shadow-sense stay separate. Sense falloff: softer
+  quadratic. Radius under test at 5.0 and 5.5 u.
+- **2026-12-01:** first pass implemented — shadow-body mesh + eye instances wired
+  into `app.py`; sense radius set to 5.0 u. Silhouette refinement, chest core and
+  cloak animation stay open above.
+
+---
+
 ## 7. Phase 2 stretch — guards (explicitly not built this week)
 
 The seam already exists: `LightSource` is a component and `Hazard` is a protocol in `contracts.py`.
@@ -498,3 +554,15 @@ entries.
   - A read-only Copilot review caught the bolt-muzzle bypass; that and an expiring-bolt travel edge were fixed and covered by tests before commit.
 - **Validation:** `LEVEL_TEST_OK errors=6 direct_died=1 solved_left=100.0 solved_lit=0.0% cone_left=43.8%`; `COLLISION_TEST_OK slide=5.40 penetrations=0`; `VERBS_TEST_OK aim=ok grab=ok rotate=24 bolt=ok dash=4.50`; `ENTITY_TEST_OK`; `EXPOSURE_TEST_OK`; `SHADOW_TEST_OK mismatches=0`; `LIGHTMAP_TEST_OK ... agree=99.9%`; `DEBUGBUILD_TEST_OK segments=23 pixels=688`; `main.py --selftest` → `SELFTEST_OK frames=120 ... lit=54.1% black=45.9% ms_per_frame=5.02`. Screenshots (gitignored): `captures/dark-before-*.png` vs `captures/dark-after-v2-*.png`.
 - **Next:** Manual playtest of Room 1 darkness/navigation and wall-shadow edges, then start Gate 4 room content; blocked by nothing.
+
+### Handoff - Shadow-body first pass + sense tuning - 2026-12-01
+- **Status:** complete
+- **Result:** Replaced the placeholder cyan pillar with a procedural hooded shadow-body, added two cyan eye instances that carry the cyan→hot exposure shift, softened the shadow-sense falloff to quadratic, and reduced the sense radius from 7.0 to 5.0 u after comparing 5.0/5.5 captures.
+- **Files / git:** `src/lightbender/engine/mesh.py` (`make_shadow_body`, `SHADOW_BODY_EYE_OFFSETS`), `src/lightbender/app.py` (player + eye instances, transforms, danger tint), `src/lightbender/config.py` (`SHADOW_SENSE_RADIUS = 5.0`), `shaders/core/geometry.frag` (quadratic falloff), `PLAN.md` §6d + this entry; committed with this entry.
+- **Notes:**
+  - Mesh: 576 verts / 192 tris, base radius 0.296 u (inside the 0.35 u collision radius), facing 0 = +Z. Eye anchors: `((-0.065, 1.405, 0.075), (0.065, 1.405, 0.075))`.
+  - The cloth stays `CLOTH`; only the eyes shift cyan→hot with exposure. The player still never casts a shadow.
+  - Sense is cosmetic and separate from the future D6 exposure ring; `F3` toggles it. 5.5 u remains a one-line fallback.
+  - First pass only: shoulder flare, hood proportions, chest core, cloak sway and dash trail remain open in §6d.
+- **Validation:** `MESH_TEST_OK vertices=576 triangles=192 base_radius=0.296`; all other module self-tests pass; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2623 edge_coverage=1.30% lit=54.1% black=45.9% ms_per_frame=5.59`. Screenshots (gitignored): `captures/shadowbody-spawn.png`, `captures/shadowbody-behind-wall.png`, closeups, and `captures/sense-r5.0-*` / `sense-r5.5-*`.
+- **Next:** Manual playtest of the new silhouette and 5.0 u sense radius; then Gate 4 room content; blocked by nothing.

@@ -4,8 +4,8 @@ Light is lethal, shadow is shelter, and the floor is the puzzle. The player
 must slide the room's block into the beam before the corridor is survivable.
 
 Controls: WASD move, mouse aim, LMB bolt, RMB grab/slide (wheel rotates while
-holding), Space dash, R restart room, F2 shadow overlay, F5 reload shaders,
-ESC quit.
+holding), Space dash, R restart room, F2 shadow overlay, F3 shadow-sense cue,
+F5 reload shaders, ESC quit.
 """
 from __future__ import annotations
 
@@ -21,7 +21,13 @@ from lightbender import config
 from lightbender.core.input import Input
 from lightbender.engine.camera import Camera
 from lightbender.engine.gl import hex_rgb, install_debug_callback
-from lightbender.engine.mesh import make_chamfered_box, make_floor, make_pillar
+from lightbender.engine.mesh import (
+    SHADOW_BODY_EYE_OFFSETS,
+    make_chamfered_box,
+    make_floor,
+    make_pillar,
+    make_shadow_body,
+)
 from lightbender.engine.window import create_window
 from lightbender.game.level import load_room
 from lightbender.game.state import GameState, StateMachine
@@ -54,6 +60,7 @@ AMBER = hex_rgb("#FFB35C")
 HOT = hex_rgb("#FF7A2F")
 SLATE = hex_rgb("#1B2430")
 SLATE_DARK = hex_rgb("#111722")
+CLOTH = hex_rgb("#2A3444")
 EXIT_CYAN = hex_rgb("#7DF9FF")
 
 
@@ -96,13 +103,25 @@ class App:
             make_floor(span), glm.mat4(1.0), (1.0, 1.0, 1.0), mode=1, id=0.0
         )
         self.player_mesh = Instance(
-            make_pillar(0.34, 1.7, 6),
+            make_shadow_body(),
             glm.mat4(1.0),
-            CYAN,
-            emissive=0.6,
+            CLOTH,
+            emissive=0.05,
             rim=CYAN,
             id=900.0,
         )
+        eye_mesh = make_pillar(0.022, 0.03, 6)
+        self.player_eyes = [
+            Instance(
+                eye_mesh,
+                glm.mat4(1.0),
+                CYAN,
+                emissive=2.6,
+                rim=CYAN,
+                id=901.0 + index,
+            )
+            for index in range(len(SHADOW_BODY_EYE_OFFSETS))
+        ]
         self.bolt_mesh = make_pillar(0.07, 0.16, 6)
 
         self.wall_instances: list[Instance] = []
@@ -270,10 +289,10 @@ class App:
 
         fraction = player.meter.fraction
         danger = 1.0 - fraction
-        self.player_mesh.color = tuple(
-            glm.mix(glm.vec3(*CYAN), glm.vec3(*HOT), danger * 0.85)
-        )
-        self.player_mesh.emissive = 0.55 + 0.9 * danger
+        eye_color = glm.mix(glm.vec3(*CYAN), glm.vec3(*HOT), danger * 0.85)
+        for eye in self.player_eyes:
+            eye.color = tuple(eye_color)
+            eye.emissive = 2.2 + 1.6 * danger
 
         screen_warn = max(0.0, 1.0 - fraction / 0.55)
         self.renderer.screen_warn = max(0.0, screen_warn * 0.5)
@@ -321,9 +340,14 @@ class App:
         world = self.world
         player = world.player
         self.renderer.sense_pos = glm.vec2(player.pos.x, player.pos.z)
-        self.player_mesh.model = glm.translate(glm.mat4(1.0), player.pos) * glm.rotate(
+        player_xform = glm.translate(glm.mat4(1.0), player.pos) * glm.rotate(
             player.facing, glm.vec3(0.0, 1.0, 0.0)
         )
+        self.player_mesh.model = player_xform
+        for eye, offset in zip(self.player_eyes, SHADOW_BODY_EYE_OFFSETS):
+            eye.model = player_xform * glm.translate(
+                glm.mat4(1.0), glm.vec3(*offset)
+            )
 
         for instance, block in zip(self.block_instances, world.blocks):
             instance.model = glm.translate(
@@ -372,6 +396,7 @@ class App:
             self.exit_disc,
             *bolt_instances,
             self.player_mesh,
+            *self.player_eyes,
         ]
         self.renderer.draw(instances, self.camera)
 
