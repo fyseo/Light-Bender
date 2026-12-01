@@ -418,7 +418,9 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 
 - **Player:** an abstract hooded shadow-body, not a humanoid character. No legs;
   a cloak that tapers into a ragged hem dissolving into the floor; a forward
-  hood (+Z at facing 0) so facing reads. Two faint cyan eyes under the hood.
+  hood (+Z at facing 0) so facing reads. Two faint eyes under the hood — colour
+  **not final**: the current cyan reads wrong; the user wants a light grey
+  (matching the reference), to be applied in the next visual pass.
   Base footprint <= the 0.35 u collision radius; the cloak may flare above the
   1.2 u wall height. Dark cloth plus a small emissive core; the cyan→hot
   exposure shift belongs on the core/eyes, not the cloth. The player still never
@@ -460,6 +462,10 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 - **2026-12-01:** first pass implemented — shadow-body mesh + eye instances wired
   into `app.py`; sense radius set to 5.0 u. Silhouette refinement, chest core and
   cloak animation stay open above.
+- **2026-12-01:** user review of the first pass — silhouette is acceptable for now;
+  the **cyan eye colour is wrong**, it should be a **light grey** closer to the
+  reference. Not changed yet; do it in the next visual pass. Silhouette detail is
+  also deliberately deferred.
 
 ---
 
