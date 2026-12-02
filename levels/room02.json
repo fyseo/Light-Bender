@@ -1,6 +1,6 @@
 {
   "name": "The Lever",
-  "hint": "Slide the violet lever across the chamber. The exit needs the block's whole shadow.",
+  "hint": "Nudge the violet lever one cell north. Its shadow must cover the whole run to the exit.",
   "bounds": [-16.0, 16.0, -16.0, 16.0],
   "spawn": [-4.0, 4.5],
   "exit": {"x": 15.0, "z": -15.0, "radius": 1.2},
