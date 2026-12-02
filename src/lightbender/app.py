@@ -1,11 +1,12 @@
-"""Gate 3: the playable Room 1 slice.
+"""Light-Bender: The Last Lighthouse.
 
 Light is lethal, shadow is shelter, and the floor is the puzzle. The player
-must slide the room's block into the beam before the corridor is survivable.
+uses shadow, rotation, bolt, and dash mechanics to cross five evolving rooms.
 
 Controls: WASD move, mouse aim, LMB bolt, RMB grab/slide (wheel rotates while
-holding), Space dash, R restart room, N skip room, F2 shadow overlay,
-F3 shadow-sense cue, F5 reload shaders, ESC quit.
+holding), Space dash, P pause (Enter resumes/dismisses title), R restart room,
+N skip room, G god mode, F2 diagnostic overlay, F3 shadow-sense cue, F5 reload
+room and shaders, M mute audio, ESC quit.
 """
 from __future__ import annotations
 
@@ -30,8 +31,17 @@ from lightbender.engine.mesh import (
     make_shadow_body,
 )
 from lightbender.engine.window import create_window
+from lightbender.engine.audio import Audio
 from lightbender.engine.text import TextRenderer
 from lightbender.game.level import load_room
+from lightbender.game.hud import (
+    EXPOSURE_RING_MAX_RADIUS,
+    EXPOSURE_RING_WIDTH,
+    HudFrame,
+    HudState,
+    ScreenRect,
+    build_hud_frame,
+)
 from lightbender.game.state import GameState, StateMachine
 from lightbender.game.verbs import (
     aim_point,
@@ -66,6 +76,41 @@ CLOTH = hex_rgb("#2A3444")
 EXIT_CYAN = hex_rgb("#7DF9FF")
 
 
+def _make_hud_ring_mesh(segments: int = 64) -> Mesh:
+    vertices: list[tuple[float, ...]] = []
+    indices: list[int] = []
+    inner_radius = 1.0 - EXPOSURE_RING_WIDTH / EXPOSURE_RING_MAX_RADIUS
+    for index in range(segments):
+        angle = math.tau * index / segments
+        cosine, sine = math.cos(angle), math.sin(angle)
+        vertices.extend(
+            (
+                (cosine, 0.0, sine, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
+                (
+                    inner_radius * cosine,
+                    0.0,
+                    inner_radius * sine,
+                    0.0,
+                    1.0,
+                    0.0,
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0,
+                ),
+            )
+        )
+    for index in range(segments):
+        outer = 2 * index
+        inner = outer + 1
+        next_outer = 2 * ((index + 1) % segments)
+        next_inner = next_outer + 1
+        indices.extend(
+            (outer, next_inner, next_outer, outer, inner, next_inner)
+        )
+    return Mesh(vertices, indices, name="exposure_ring")
+
+
 class App:
     def __init__(self) -> None:
         self.window = create_window()
@@ -74,7 +119,11 @@ class App:
 
         width, height = glfw.get_framebuffer_size(self.window)
         self.renderer = Renderer(width, height)
+        self.renderer.hud_show = 0.0
         self.text = TextRenderer(width, height)
+        self.audio = Audio()
+        self.audio.start_ambient()
+        self._closed = False
         self.camera = Camera()
 
         if not config.ROOM_SEQUENCE:
@@ -88,7 +137,12 @@ class App:
 
         self.time = 0.0
         self.room_card_time_left = config.ROOM_CARD_SECONDS
+        self.title_card_time_left = 3.2
         self.debug = False
+        self.god_mode = False
+        self._fps_started = time.perf_counter()
+        self._fps_frames = 0
+        self._fps = 0.0
         self.debug_lines = DebugLines(4096) if HAS_DEBUG_DRAW else None
         self._grabbing = False
         self._bolt_flash = 0.0
@@ -107,6 +161,27 @@ class App:
 
     def _build_shared_scene(self) -> None:
         """Meshes and instances that survive a room change."""
+        self.hud_ring_mesh = _make_hud_ring_mesh()
+        self.hud_ring_instance = Instance(
+            self.hud_ring_mesh,
+            glm.mat4(1.0),
+            CYAN,
+            emissive=2.2,
+            rim=CYAN,
+            id=980.0,
+        )
+        self.hud_core_mesh = make_chamfered_box(0.12, 0.08, 0.08, 0.01)
+        self.hud_core_instances = [
+            Instance(
+                self.hud_core_mesh,
+                glm.mat4(1.0),
+                CYAN,
+                emissive=2.0,
+                rim=CYAN,
+                id=985.0 + index,
+            )
+            for index in range(3)
+        ]
         self.player_mesh = Instance(
             make_shadow_body(),
             glm.mat4(1.0),
@@ -144,9 +219,13 @@ class App:
             mesh.destroy()
         self._room_meshes = []
 
-        span = self.room.bounds[1] - self.room.bounds[0] + 2.0
+        xmin, xmax, zmin, zmax = self.room.bounds
+        span_x = xmax - xmin + 2.0
+        span_z = zmax - zmin + 2.0
+        center_x = (xmin + xmax) * 0.5
+        center_z = (zmin + zmax) * 0.5
         self.floor = Instance(
-            self._track_mesh(make_floor(span)),
+            self._track_mesh(make_floor(span_x, span_z, center_x, center_z)),
             glm.mat4(1.0),
             (1.0, 1.0, 1.0),
             mode=1,
@@ -227,9 +306,7 @@ class App:
         self._bolt_flash = 0.0
         self.room_card_time_left = config.ROOM_CARD_SECONDS
         self.renderer.screen_warn = 0.0
-        self.renderer.hud_show = 1.0
-        self.renderer.hud_exposure = self.world.player.meter.fraction
-        self.renderer.hud_dash = 1.0
+        self.renderer.hud_show = 0.0
         self.renderer.reticle = (0.0, 0.0)
         self.renderer.reticle_blocked = 0.0
         self.renderer.enable_lighting(self.room.bounds)
@@ -249,6 +326,7 @@ class App:
             print(f"[room] sequence complete after {cleared}")
             return
         self._load_room(next_index)
+        self.audio.on_room_transition()
         self.state.transition(GameState.PLAYING)
         print(
             f"[room] cleared {cleared} -> {self.room.name} "
@@ -279,9 +357,7 @@ class App:
         self._grabbing = False
         self.room_card_time_left = 0.0
         self.renderer.screen_warn = 0.0
-        self.renderer.hud_show = 1.0
-        self.renderer.hud_exposure = self.world.player.meter.fraction
-        self.renderer.hud_dash = 1.0
+        self.renderer.hud_show = 0.0
         self.renderer.reticle = (0.0, 0.0)
         self.renderer.reticle_blocked = 0.0
         self._sync_lighting(force=True)
@@ -292,6 +368,9 @@ class App:
     def _bleach(self) -> None:
         if self.state.state is not GameState.PLAYING:
             return
+        self.audio.play("hurt")
+        self.audio.play("bleach")
+        self.audio.duck_ambient()
         self.state.transition(GameState.DEAD)
         print("[exposure] BLEACHOUT")
 
@@ -300,6 +379,53 @@ class App:
         self._bolt_flash = max(0.0, self._bolt_flash - dt * 2.0)
         if self.state.state is not GameState.VICTORY:
             self.room_card_time_left = max(0.0, self.room_card_time_left - dt)
+        self.title_card_time_left = max(0.0, self.title_card_time_left - dt)
+
+        if self.input.pressed(glfw.KEY_G):
+            self.god_mode = not self.god_mode
+            print(f"[debug] god mode {'on' if self.god_mode else 'off'}")
+        if (
+            self.title_card_time_left > 0.0
+            and self.input.pressed(glfw.KEY_ENTER)
+        ):
+            self.title_card_time_left = 0.0
+        if self.input.pressed(glfw.KEY_M):
+            muted = self.audio.toggle_mute()
+            print(f"[audio] {'muted' if muted else 'unmuted'}")
+        if self.input.pressed(glfw.KEY_N):
+            self._skip_room()
+            self.input.end_frame()
+            return
+        if self.input.pressed(glfw.KEY_F5):
+            self._load_room(self.room_index)
+            self.renderer.reload_shaders()
+            if not self.state.accepts_input:
+                self.state.transition(GameState.PLAYING)
+            print("[reload] room and shaders reloaded from disk")
+            self.input.end_frame()
+            return
+        if self.input.pressed(glfw.KEY_R) and self.state.state is not GameState.TITLE:
+            self._restart()
+            self.input.end_frame()
+            return
+        if self.input.pressed(glfw.KEY_P):
+            if self.state.state is GameState.PLAYING:
+                self.state.transition(GameState.PAUSED)
+            elif self.state.state is GameState.PAUSED:
+                self.state.transition(GameState.PLAYING)
+            self.input.end_frame()
+            return
+        if (
+            self.state.state is GameState.PAUSED
+            and self.input.pressed(glfw.KEY_ENTER)
+        ):
+            self.state.transition(GameState.PLAYING)
+            self.input.end_frame()
+            return
+
+        if self.state.state is GameState.PAUSED:
+            self.input.end_frame()
+            return
 
         if self.state.state is GameState.DEAD:
             self.state.update(dt)
@@ -312,9 +438,6 @@ class App:
             return
 
         if self.state.state is GameState.VICTORY:
-            if self.input.pressed(glfw.KEY_R):
-                self._restart(keep_state=True)
-                self.state.transition(GameState.PLAYING)
             self.input.end_frame()
             return
 
@@ -338,21 +461,28 @@ class App:
             direction = move if glm.length(move) > 0.1 else glm.vec3(
                 math.sin(player.facing), 0.0, math.cos(player.facing)
             )
-            if not try_dash(world, direction):
+            if try_dash(world, direction):
+                self.audio.play("dash")
+            else:
                 self._bolt_flash = 1.0
                 print("[dash] fizzle: no dark landing")
 
+        dash_was_active = player.dash_left > 0.0
         step_player(world, dt, move)
+        if dash_was_active and player.dash_left <= 0.0:
+            self.audio.play("land")
 
         # --- interaction ---------------------------------------------------
         if self.input.mouse_pressed(glfw.MOUSE_BUTTON_LEFT) and aim is not None:
             bolt = try_bolt(world, aim)
             if bolt is not None:
+                self.audio.play("bolt")
                 self._bolt_flash = 0.6
 
         if self.input.mouse_pressed(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
             if try_grab(world, aim) is not None:
                 self._grabbing = True
+                self.audio.play("grab")
 
         if self._grabbing:
             if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
@@ -363,18 +493,33 @@ class App:
 
         notches = int(round(self.input.scroll))
         if notches and self._grabbing:
-            try_rotate(world, notches)
+            if try_rotate(world, notches):
+                self.audio.play("rotate")
 
+        lamp_states = {lamp.id: lamp.shatter_left for lamp in world.lamps}
         update_bolts(world, dt)
-
+        if any(
+            lamp_states[lamp.id] <= 0.0 < lamp.shatter_left
+            for lamp in world.lamps
+        ):
+            self.audio.play("shatter")
         # --- lamps + lighting ----------------------------------------------
+        shatter_times = {lamp.id: lamp.shatter_left for lamp in world.lamps}
         for lamp in world.lamps:
             lamp.update(dt, world)
+        if any(
+            shatter_times[lamp.id] > 0.0 and lamp.shatter_left <= 0.0
+            for lamp in world.lamps
+        ):
+            self.audio.play("relight")
         self._sync_lighting()
 
         # --- exposure -------------------------------------------------------
         lit = world.is_lit_at(player.pos.x, player.pos.z)
-        if player.meter.update(dt, lit=lit):
+        if self.god_mode:
+            player.meter.value = config.EXPOSURE_MAX
+            player.meter.bleached = False
+        elif player.meter.update(dt, lit=lit):
             self._bleach()
 
         fraction = player.meter.fraction
@@ -386,30 +531,17 @@ class App:
 
         screen_warn = max(0.0, 1.0 - fraction / 0.55)
         self.renderer.screen_warn = max(0.0, screen_warn * 0.5)
-        self.renderer.hud_show = 1.0
-        self.renderer.hud_exposure = fraction
-        dash_ready = (
-            1.0
-            if player.dash_cooldown <= 0.0
-            else 1.0 - player.dash_cooldown / config.DASH_COOLDOWN
-        )
-        self.renderer.hud_dash = max(0.0, min(1.0, dash_ready))
         self.renderer.reticle = (self.input.mouse[0], height - self.input.mouse[1])
         self.renderer.reticle_blocked = 1.0 if (aim is not None and world.is_lit_at(*aim)) else 0.0
 
         # --- exit + room skip -----------------------------------------------
         # N takes precedence over reaching an exit in the same frame so one
         # input/update can never advance two rooms.
-        room_index_before_skip = self.room_index
-        if self.input.pressed(glfw.KEY_N):
-            self._skip_room()
-        skipped_room = self.room_index != room_index_before_skip
-        if not skipped_room and world.at_exit() and not lit:
+        if world.at_exit() and not lit:
+            self.audio.play("exit")
             self._advance_room()
 
         # --- meta keys ------------------------------------------------------
-        if self.input.pressed(glfw.KEY_R):
-            self._restart()
         if self.input.pressed(glfw.KEY_F2):
             self.debug = not self.debug
         if self.input.pressed(glfw.KEY_F3):
@@ -417,10 +549,6 @@ class App:
             print(
                 f"[render] shadow sense {'on' if self.renderer.sense_enabled else 'off'}"
             )
-        if self.input.pressed(glfw.KEY_F5):
-            self.renderer.reload_shaders()
-            print("[shader] reloaded from disk")
-
         self._update_camera(dt)
         self.input.end_frame()
 
@@ -463,9 +591,19 @@ class App:
         self.exit_disc.color = EXIT_CYAN
 
     def render(self, alpha: float) -> None:
+        now = time.perf_counter()
+        self._fps_frames += 1
+        fps_elapsed = now - self._fps_started
+        if fps_elapsed >= 0.5:
+            self._fps = self._fps_frames / fps_elapsed
+            self._fps_frames = 0
+            self._fps_started = now
+
         width, height = glfw.get_framebuffer_size(self.window)
         self.renderer.resize(width, height)
         self._sync_visuals()
+        hud_frame = self._build_hud_frame(width, height)
+        self._sync_hud_geometry(hud_frame)
 
         bolt_instances = [
             Instance(
@@ -492,34 +630,248 @@ class App:
             *bolt_instances,
             self.player_mesh,
             *self.player_eyes,
+            *(
+                [self.hud_ring_instance]
+                if hud_frame.exposure_ring is not None
+                and hud_frame.exposure_ring.radius > 0.0
+                else []
+            ),
+            *(
+                self.hud_core_instances
+                if hud_frame.bolt_core is not None
+                else []
+            ),
         ]
         self.renderer.draw(instances, self.camera)
 
+        shadow_quads = 0
         if self.debug and self.debug_lines is not None and shadow_debug_lines is not None:
             self.debug_lines.clear()
-            for a, b, color in shadow_debug_lines(
+            segments = shadow_debug_lines(
                 self.world.cones(), self.world.casters(), self.room.bounds
-            ):
+            )
+            quad_edges = sum(
+                1 for _, _, color in segments if color == (0.60, 0.42, 1.0)
+            )
+            shadow_quads = quad_edges // 4
+            for a, b, color in segments:
                 self.debug_lines.add(a, b, color)
             aspect = self.renderer.width / max(1, self.renderer.height)
             self.debug_lines.draw(self.camera.view(), self.camera.projection(aspect))
 
         self.text.resize(width, height)
-        card_color = hex_rgb("#DCE4E8")
-        if self.state.state is GameState.VICTORY:
-            self._draw_centered_text("SEQUENCE COMPLETE", height * 0.53, 4, card_color)
-            self._draw_centered_text(
-                "R TO RESTART FINAL ROOM", height * 0.53 - 46.0, 3,
-                tuple(channel * 0.75 for channel in card_color),
+        self._draw_hud_text(hud_frame, width, height)
+        if self.audio.muted:
+            self._draw_right_aligned_text("AUDIO MUTED", 108.0, 2, CYAN)
+        if self.god_mode and self.state.state is not GameState.VICTORY:
+            self._draw_right_aligned_text("GOD MODE", height - 34.0, 2, HOT)
+        if self.debug:
+            self._draw_debug_stats(height, shadow_quads)
+
+    def _build_hud_frame(self, width: int, height: int) -> HudFrame:
+        state = self.state.state
+        if state is GameState.PAUSED:
+            hud_state = HudState.PAUSED
+        elif state is GameState.VICTORY:
+            hud_state = HudState.VICTORY
+        elif state is GameState.DEAD:
+            hud_state = HudState.DEAD
+        elif self.title_card_time_left > 0.0:
+            hud_state = HudState.TITLE
+        else:
+            hud_state = HudState.PLAYING
+        player = self.world.player
+        frame = build_hud_frame(
+            player.meter.value,
+            (float(player.pos.x), float(player.pos.z)),
+            (width, height),
+            state=hud_state,
+            room_name=self.room.name,
+            room_index=self.room_index + 1,
+            room_count=len(config.ROOM_SEQUENCE),
+            room_card_seconds_remaining=self.room_card_time_left,
+            protected_rects=self._hud_protected_rects(width, height),
+            shadow_preview_visible=self._grabbing,
+            bolt_ready=(
+                player.bolt_cooldown <= 0.0
+                and player.meter.value >= config.BOLT_COST
+            ),
+        )
+        if hud_state is not HudState.TITLE:
+            return frame
+
+        playing_frame = build_hud_frame(
+            player.meter.value,
+            (float(player.pos.x), float(player.pos.z)),
+            (width, height),
+            state=HudState.PLAYING,
+            bolt_ready=(
+                player.bolt_cooldown <= 0.0
+                and player.meter.value >= config.BOLT_COST
+            ),
+        )
+        return HudFrame(
+            exposure_ring=playing_frame.exposure_ring,
+            bolt_core=playing_frame.bolt_core,
+            text=frame.text,
+            ghost_label=frame.ghost_label,
+        )
+
+    def _project_world_point(
+        self, point: tuple[float, float, float], width: int, height: int
+    ) -> tuple[float, float] | None:
+        aspect = width / max(1, height)
+        clip = (
+            self.camera.projection(aspect)
+            * self.camera.view()
+            * glm.vec4(point[0], point[1], point[2], 1.0)
+        )
+        if clip.w <= 1e-5:
+            return None
+        ndc_x, ndc_y = clip.x / clip.w, clip.y / clip.w
+        if not (-1.0 <= ndc_x <= 1.0 and -1.0 <= ndc_y <= 1.0):
+            return None
+        return ((ndc_x + 1.0) * width * 0.5, (ndc_y + 1.0) * height * 0.5)
+
+    def _hud_protected_rects(self, width: int, height: int) -> tuple[ScreenRect, ...]:
+        targets = [
+            (
+                float(self.room.exit.x),
+                0.12,
+                float(self.room.exit.z),
+                36.0,
+            ),
+            *(
+                (float(lamp.pos.x), 2.35, float(lamp.pos.z), 48.0)
+                for lamp in self.world.lamps
+            ),
+        ]
+        rects = []
+        for x, y, z, pad in targets:
+            point = self._project_world_point((x, y, z), width, height)
+            if point is None:
+                continue
+            px, py = point
+            rect = ScreenRect(
+                max(0.0, px - pad),
+                max(0.0, py - pad),
+                min(float(width), px + pad),
+                min(float(height), py + pad),
             )
-        elif self.room_card_time_left > 0.0:
-            fade = min(1.0, self.room_card_time_left / 0.45)
-            color = tuple(channel * fade for channel in card_color)
-            room_count = len(config.ROOM_SEQUENCE)
-            self._draw_right_aligned_text(
-                f"ROOM {self.room_index + 1:02d}/{room_count:02d}", 27.0, 3, color
+            if rect.left < rect.right and rect.bottom < rect.top:
+                rects.append(rect)
+        return tuple(rects)
+
+    def _sync_hud_geometry(self, hud_frame) -> None:
+        ring = hud_frame.exposure_ring
+        if ring is not None:
+            self.hud_ring_instance.model = glm.translate(
+                glm.mat4(1.0), glm.vec3(ring.center_xz[0], 0.035, ring.center_xz[1])
+            ) * glm.scale(glm.mat4(1.0), glm.vec3(ring.radius, 1.0, ring.radius))
+            self.hud_ring_instance.color = tuple(ring.color)
+
+        core = hud_frame.bolt_core
+        if core is not None:
+            color = tuple(core.color if core.ready else core.dim_color)
+            scale = core.facet_size / 0.12
+            for instance, offset in zip(self.hud_core_instances, core.facet_offsets):
+                instance.model = (
+                    glm.translate(
+                        glm.mat4(1.0),
+                        glm.vec3(
+                            core.center_xz[0] + offset,
+                            core.height,
+                            core.center_xz[1],
+                        ),
+                    )
+                    * glm.rotate(math.pi * 0.25, glm.vec3(0.0, 1.0, 0.0))
+                    * glm.scale(glm.mat4(1.0), glm.vec3(scale))
+                )
+                instance.color = color
+                instance.emissive = 2.0 if core.ready else 0.12
+
+    def _draw_hud_text(self, hud_frame, width: int, height: int) -> None:
+        for command in hud_frame.text:
+            text_width = len(command.text) * 6 * command.size
+            alignment = getattr(command.alignment, "name", command.alignment)
+            alignment = str(alignment).lower()
+            x = command.x
+            if alignment == "center":
+                x -= text_width * 0.5
+            elif alignment == "right":
+                x -= text_width
+            self.text.draw(
+                command.text, x, command.y, command.size, tuple(command.color)
             )
-            self._draw_right_aligned_text(self.room.name.upper(), 68.0, 5, color)
+
+        ghost = hud_frame.ghost_label
+        if ghost is None:
+            return
+        held_id = self.world.player.held
+        block = next(
+            (
+                block
+                for block in self.world.blocks
+                if block.alive and (held_id is None or block.id == held_id)
+            ),
+            None,
+        )
+        if block is not None:
+            anchor = (float(block.pos.x), 0.5, float(block.pos.z))
+        else:
+            player = self.world.player.pos
+            anchor = (float(player.x), float(player.y), float(player.z))
+        offset = ghost.world_offset
+        if hasattr(offset, "z"):
+            world_offset = (float(offset.x), float(offset.y), float(offset.z))
+        elif len(offset) == 2:
+            world_offset = (float(offset[0]), 0.0, float(offset[1]))
+        else:
+            world_offset = tuple(float(value) for value in offset)
+        screen = self._project_world_point(
+            (
+                anchor[0] + world_offset[0],
+                anchor[1] + world_offset[1],
+                anchor[2] + world_offset[2],
+            ),
+            width,
+            height,
+        )
+        if screen is None:
+            return
+        advance = 6 * ghost.size
+        x = screen[0] - len(ghost.title) * advance * 0.5
+        color = tuple(ghost.color)
+        self.text.draw(ghost.title, x, screen[1], ghost.size, color)
+        x = screen[0] - len(ghost.subtitle) * advance * 0.5
+        self.text.draw(
+            ghost.subtitle, x, screen[1] - ghost.size * 8, ghost.size, color
+        )
+
+    def _draw_debug_stats(self, height: int, shadow_quads: int) -> None:
+        """Draw the Gate 4 runtime counters while the F2 diagnostic is enabled."""
+        world = self.world
+        player = world.player
+        entity_count = (
+            1
+            + len(world.walls)
+            + len(world.blocks)
+            + len(world.lamps)
+            + len(world.bolts)
+            + 1
+        )
+        hit_result = "LIT" if world.is_lit_at(player.pos.x, player.pos.z) else "DARK"
+        lines = (
+            f"FPS {self._fps:5.1f}",
+            f"ENTITIES {entity_count}",
+            f"LAMPS {len(world.lamps)}",
+            f"SHADOW QUADS {shadow_quads}",
+            f"CPU HIT TEST {hit_result}",
+        )
+        y = float(height - 26)
+        for line in lines:
+            self.text.draw(line, 24.0, y, 2, CYAN)
+            y -= 18.0
 
     def _draw_right_aligned_text(
         self,
@@ -544,6 +896,12 @@ class App:
         advance = 6 * size
         x = max(0.0, (self.text.width - len(text) * advance) * 0.5)
         self.text.draw(text, x, y, size, color)
+
+    def close(self) -> None:
+        """Release audio playback resources during normal exit and self-tests."""
+        if not self._closed:
+            self.audio.close()
+            self._closed = True
 
     # -- QA ------------------------------------------------------------------
     def selftest(self, frames: int = 120) -> None:
@@ -584,3 +942,4 @@ class App:
         )
         self.text.destroy()
         glfw.terminate()
+        self.close()
