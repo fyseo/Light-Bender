@@ -642,7 +642,7 @@ class App:
                 else []
             ),
         ]
-        self.renderer.draw(instances, self.camera)
+        self.renderer.draw(instances, self.camera, self.time)
 
         shadow_quads = 0
         if self.debug and self.debug_lines is not None and shadow_debug_lines is not None:

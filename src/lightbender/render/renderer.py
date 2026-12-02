@@ -46,6 +46,7 @@ class Renderer:
 
         shader_dir = config.SHADER_DIR / "core"
         self.sh_geometry = Shader(shader_dir / "geometry.vert", shader_dir / "geometry.frag")
+        self.sh_backdrop = Shader(shader_dir / "backdrop.vert", shader_dir / "backdrop.frag")
         self.sh_edge = Shader(shader_dir / "fullscreen.vert", shader_dir / "edge.frag")
         self.sh_threshold = Shader(shader_dir / "fullscreen.vert", shader_dir / "bloom_threshold.frag")
         self.sh_blur = Shader(shader_dir / "fullscreen.vert", shader_dir / "blur.frag")
@@ -81,6 +82,7 @@ class Renderer:
         self.sense_radius = float(config.SHADOW_SENSE_RADIUS)
         self.sense_strength = float(config.SHADOW_SENSE_STRENGTH)
         self.sense_color = glm.vec3(*config.SHADOW_SENSE_COLOR)
+        self._time_accum = 0.0
         # HUD state, pushed by the game each frame. All procedural: no textures.
         self.hud_show = 0.0
         self.hud_exposure = 1.0
@@ -138,7 +140,7 @@ class Renderer:
         GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
 
     # -- frame ---------------------------------------------------------------
-    def draw(self, instances: list[Instance], camera) -> None:
+    def draw(self, instances: list[Instance], camera, time: float = 0.0) -> None:
         view = camera.view()
         projection = camera.projection(self.width / self.height)
         eye = camera.eye()
@@ -153,6 +155,17 @@ class Renderer:
         GL.glCullFace(GL.GL_BACK)
         GL.glFrontFace(GL.GL_CCW)
 
+        # --- backdrop (rendered at infinite depth, behind everything) ---
+        shader = self.sh_backdrop
+        shader.use()
+        shader.set_float("u_time", time)
+        shader.set_vec2("u_res", (float(self.width), float(self.height)))
+        shader.set_mat4("uView", view)
+        shader.set_mat4("uProj", projection)
+        shader.set_vec3("uCameraPos", eye)
+        self.quad.draw()
+
+        # --- room geometry ---
         shader = self.sh_geometry
         shader.use()
         shader.set_mat4("uView", view)
