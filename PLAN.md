@@ -500,6 +500,12 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   card with a 2s lifetime, keeping Room 1's lamp unobscured; sequence completion
   uses a centered `SEQUENCE COMPLETE` card and `R TO RESTART FINAL ROOM` prompt.
   Copy/layout are functional placeholders for the later D6 story/legibility pass.
+- **2026-12-02:** **Backdrop implemented — cold slate.** Deep blue-grey basin,
+  black water, amber rim highlights on distant drowned fragments. Procedural mist
+  drift and water ripple. Rendered at infinite depth behind room geometry; low
+  walls (1.2 u) frame the view in every room. `shaders/core/backdrop.{vert,frag}`.
+  Future chapter palette swaps (petrol teal, warm dusk, near-mono) noted but not
+  scheduled.
 
 ---
 

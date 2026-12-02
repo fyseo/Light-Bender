@@ -283,7 +283,29 @@ These came out of reading the engine and building the probe. They are the
 
 ---
 
-## 10. Session log
+## 11. Backdrop locked — cold slate (2026-12-02)
+
+**Palette:** deep blue-grey stone (#0B0E16 floor, #1B2430 grid), black water, amber
+(0.95, 0.65, 0.25) is the only warmth — lamps, exit pulse, ruin rim highlights.
+Player core/eyes stay light grey (per character feel). Mist and water ripple are
+subtle, procedural, backdrop-only (never feeds `is_lit()` or exposure).
+
+**Implementation:** `shaders/core/backdrop.{vert,frag}` rendered first in the
+geometry pass at infinite depth (depth = 1.0), so room geometry occludes it.
+Low walls (1.2 u) let the basin/ruins show above them in every room. Time
+uniform driven by `App.time` (fixed 1/60 steps). `F2`/`F3` unchanged — backdrop
+is pure cosmetic.
+
+**Future per-chapter shifts:** the journal notes we may swap palettes for an
+epilogue or late chapter (petrol teal, warm dusk, near-mono), but cold slate is
+the baseline for the main journey.
+
+**Validation:** `main.py --selftest` → `SELFTEST_OK`; all 9 unit tests pass;
+`tools/validate_level.py` Rooms 1–4 all PASS.
+
+---
+
+## 12. Session log
 
 - **2026-12-02** — Design direction locked: operation grammar, beat budget,
   room-card wording, guard parked, Room 5 deferred. "The Seam" chosen as the
@@ -296,3 +318,7 @@ These came out of reading the engine and building the probe. They are the
   bypass. Room 2's validator branch is now a real beat check (dark stand cell,
   grab, single placement, route duration, replays) instead of the old `(-5,5)`
   nudge.
+- **2026-12-02** — Backdrop locked to cold slate. Shader renders at infinite
+  depth behind room geometry; low walls frame the drowned basin and distant
+  ruins in every room. Subtle mist drift and water ripple driven by `App.time`.
+  Future chapter palette swaps noted but not scheduled.
