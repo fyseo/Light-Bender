@@ -18,7 +18,7 @@
 | Lights | Static / sweeping / shatterable, max 6, spotlights only. **No guards** — `Hazard` protocol reserved |
 | Verbs | Move (WASD) · Aim (mouse) · Bolt (LMB) · Grab+slide (RMB) · Rotate (wheel) · Dash (Space) |
 | Exposure | 100 max, −30/s lit, −8/s penumbra, +30/s shadow after 0.6s, bleachout → respawn at 60 |
-| Rooms | 1 Awakening · 2 The Lever · 3 The Dial · 4 The Sweep · 5 The Gate |
+| Rooms | 1 Awakening · 2 The Seam · 3 The Dial · 4 The Sweep · 5 The Gate |
 | Look | Chamfered prisms, zero external textures, baked base AO, depth+normal+ID edges, bloom >1.0 capped at 0.2, ACES |
 | Audio | Procedural WAV via numpy, non-blocking miniaudio playback |
 | Text | 5×7 bitmap font generated in code (no FreeType, no font assets) |
@@ -38,7 +38,7 @@
   outside the floor truth, with no gameplay collision or `is_lit()` sampling.
 - `bounds` is the gameplay truth. Floor meshes may extend 1u beyond a room only
   for visual continuity and must remain aligned to the room centre.
-- Room 2 teaches slide through lever/length; Room 3 teaches rotate and bolt;
+- Room 2 teaches that a block in the beam is a place you can walk; Room 3 teaches rotate and bolt;
   Room 4 teaches dash against a moving beam; Room 5 combines all verbs in a final
   shadow-doorway sequence.
 
@@ -49,7 +49,7 @@
 | Room | Teaches | Core beat |
 | --- | --- | --- |
 | 1 Awakening | Light hurts / shadow heals; first shadow-extension puzzle | One static lamp and one movable block; extend its shadow to cross the lethal beam |
-| 2 The Lever | Grab + slide | Slide one block to extend a shadow across a lit floor |
+| 2 The Seam | Cover | Slide one block into the doorway beam and walk the shadow seam it cuts |
 | 3 The Dial | Rotate + bolt | Swing a prism's shadow wedge; bolt a lamp to open a window |
 | 4 The Sweep | Dash | Sweeping spotlight; dash between shadow islands |
 | 5 The Gate | Everything | Carve a shadow doorway, walk out at 3% exposure |
@@ -289,7 +289,7 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
       *F5 currently reloads shaders only; room hot-reload is not a Gate 3 requirement.*
 - [x] Room 1 Awakening: one static lamp, one block, shadow extension is the solution
       → accepts: direct run bleaches; moved block leaves 76.8% of cone lit and permits the shadowed exit
-- [ ] Room 2 The Lever: one block; shadow extension is the only solution
+- [ ] Room 2 The Seam: one block; the shadow seam is the only way through the doorway
       → accepts: two independent playtesters solve it without hints
 - [ ] Room 3 The Dial: prism rotation + one shatterable lamp
       → accepts: bolt timing window is at least 3s wide
@@ -340,7 +340,7 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
       → accepts: text stays pixel-aligned at 1280×720 and 1600×900; hidden GL smoke passes at OpenGL 3.3
 - [ ] Diegetic exposure ring around the player (3-part cyan core = bolt ammo)
       → accepts: ring shrinks as exposure drops; no numeric health bar needed
-- [ ] Room name cards on entry ("THE LEVER") fading after 2s
+- [ ] Room name cards on entry ("THE SEAM") fading after 2s
       → accepts: cards never cover the exit or a lamp
 - [ ] Title card + ending card + brief lore (3 lines, lighthouse framing)
       → accepts: `content/lore.md` contains the exact strings used in game
@@ -520,8 +520,8 @@ Locked rules (mirrored here so they are not lost in a long document):
 5. **Room cards name the operation** ("Join the shadows"), not the verb.
 6. **A block in a beam is the core move.** Every puzzle is some arrangement of
    putting a caster between a lamp and the floor the player needs.
-7. **Never make the caster and the crossing share a line** (the block would fill
-   the gap its own shadow has to open).
+7. **Shadow a wide opening partially; keep the walking lane beside the caster,
+   not behind it** (a caster in the gap fills the shadow it creates).
 8. **Guards stay parked** until Gate 5; the simplest version is a slow patrol
    carrying a small cone, a shadow source rather than combat.
 
@@ -649,7 +649,7 @@ entries.
 - **Result:** Delegated Room 2 and Room 3 JSON design in parallel and reviewed drafts against movement, light, exposure, bolt, and perimeter behavior. Room 2's current draft retains a 180° cone: the author’s sampled searches found no no-block walk/shatter routes at exposure 60/100, while moving the block to `(5,-5)` gives a fully dark route. A 75° trial kept no-dash checks but produced an over-approximated dash candidate; no legal dash bypass was confirmed, so 180° was retained and dash risk remains. Room 3's current six-wall funnel has an intended 2.817s bolt crossing, but a no-bolt route after refilling remains. A scratch design reached the exit in 3.6s after shatter versus bleach at 3.583s live, but the actual block drag bleached from both starts; that candidate was not written. Both authors stopped without commits.
 - **Files / git:** `levels/room02.json` and `levels/room03.json` remain untracked agent drafts; no D4 files were staged or committed. This paused status is recorded in the manager-only `PLAN.md` handoff commit.
 - **Notes:** `config.ROOM_SEQUENCE` still lists only `room01.json`; do not integrate these drafts until their current contents and unresolved puzzle criteria are addressed. Both author subagents are stopped. Normal room entry starts at exposure 100 (`ExposureMeter()`); bleachout respawn is 60. All lamps are shatterable. Bounds do not stop walking; physical perimeter walls must close. `tools/validate_level.py` is absent; validate with `load_room()` and route checks. `captures/room02-spawn.png` and `captures/room02-block-target.png` are gitignored captures of the current 180° Room 2 layout.
-- **Validation:** Manager reloaded both current files: `LEVEL_OK The Lever walls=4 blocks=1 lamps=1`; `LEVEL_OK The Dial walls=6 blocks=1 lamps=1`; `JSON_WHITESPACE_OK files=2`. Room 2 manager path check: no-block `MIN_LIT_PATH ... lit=20.08u lit_s=3.72 simulated=BLEACH`; moved-block `(5,-5,0)` path `lit=0.00`, plus `DARK_PATH ... distance=20.30`. The author’s 60/100 real-meter searches found no sampled no-block walk/shatter path and the block solution worked, but the over-approximated 75° dash candidate remains unresolved; 180° retained. Room 3 manager path search confirms a no-bolt alternate at 100 (`MIN_LIT_PATH ... total=36.61 lit=3.79 simulated=left=100.0`); the last scratch bolt-required layout was not saved because dragging the block bleached from both starts. `git diff --check -- PLAN.md` → clean.
+- **Validation:** Manager reloaded both current files: `LEVEL_OK The Seam walls=4 blocks=1 lamps=1`; `LEVEL_OK The Dial walls=6 blocks=1 lamps=1`; `JSON_WHITESPACE_OK files=2`. Room 2 manager path check: no-block `MIN_LIT_PATH ... lit=20.08u lit_s=3.72 simulated=BLEACH`; moved-block `(5,-5,0)` path `lit=0.00`, plus `DARK_PATH ... distance=20.30`. The author’s 60/100 real-meter searches found no sampled no-block walk/shatter path and the block solution worked, but the over-approximated 75° dash candidate remains unresolved; 180° retained. Room 3 manager path search confirms a no-bolt alternate at 100 (`MIN_LIT_PATH ... total=36.61 lit=3.79 simulated=left=100.0`); the last scratch bolt-required layout was not saved because dragging the block bleached from both starts. `git diff --check -- PLAN.md` → clean.
 - **Next:** Next CLI should review the current untracked drafts. Resolve whether the 75° Room 2 dash candidate is a legal gameplay path; if not, retain 180° only with an explicit art-direction decision. Room 3 needs a saved, validated block-drag + bolt route, and the no-bolt bypass should be removed or explicitly accepted against D4's criterion. Only then add Room 2/3 to `ROOM_SEQUENCE`. Blocked by these design/validation decisions.
 
 ### Handoff — D4 Room 2/3 current-step continuation — 2026-12-01
@@ -671,7 +671,7 @@ entries.
   - Sweeping lamps use `sweep_deg`/`sweep_speed` JSON fields and dirty-signature cone direction rebuilds.
   - Wall overlap audit found and fixed the Room 3 overlap. All five room JSON files load and have closed perimeters in the loader audit.
   - The room puzzle acceptance remains incomplete: real 60/100 exposure routes, practical bolt line-of-sight, 3-second Room 3 timing, Room 4 dash timing, Room 5 soft-lock checks, and a 1-minute successful-player route per room still need live verification.
-- **Validation:** `ROOMS_OK count=5 names=Awakening,The Lever,The Dial,The Sweep,The Gate`; compileall passes; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2623 edge_coverage=1.30% lit=54.1% black=45.9% ms_per_frame=5.08 size=1600x900`; level/exposure/collision/verbs/shadow/entity self-tests all pass; `git diff --check` clean.
+- **Validation:** `ROOMS_OK count=5 names=Awakening,The Seam,The Dial,The Sweep,The Gate`; compileall passes; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2623 edge_coverage=1.30% lit=54.1% black=45.9% ms_per_frame=5.08 size=1600x900`; level/exposure/collision/verbs/shadow/entity self-tests all pass; `git diff --check` clean.
 - **Next:** Perform a live 60/100 exposure run and save a confirmed solution for each room, then test no-bolt/no-dash bypasses and commit only after every route passes. Blocked by live gameplay verification and final puzzle tuning.
 
 ### Handoff — D4 pre-commit playability audit — 2026-12-01
@@ -738,3 +738,16 @@ entries.
   - No code or level JSON changed in this commit. The Seam candidate is probe-verified only and is **not** validator-passed yet.
 - **Validation:** documentation-only change; `git diff --check` clean; no game tests run.
 - **Next:** Finish "The Seam" against `tools/validate_level.py` (real grab from a dark stand cell, dark route >5s, exposure replays at 100/60), then rewrite the Room 2 validator branch as a per-beat check.
+
+### Handoff - D4 Room 2 rebuilt as "The Seam" - 2026-12-02
+- **Status:** complete
+- **Result:** Replaced Room 2 "The Lever" (one-cell nudge) with "The Seam": a broken wall with a 4u doorway, a lamp firing straight through it, and a 3x1 plank that shadows the doorway's west half so the player can walk a dark seam through it. Added an armored-lamp level flag so a lamp that must stay alive cannot be bolt-sniped, and rewrote the hardcoded Room 2 validator branch as a real beat check.
+- **Files / git:** `levels/room02.json`, `tools/validate_level.py`, `src/lightbender/game/{entities,level,world,verbs}.py`, `docs/{LEVEL_FORMAT,DEMO,DESIGN_JOURNAL}.md`, `PLAN.md`; committed with this entry.
+- **Notes:**
+  - Geometry: bounds 30x24, spawn `(12,-9)`, exit `(-8,9)`, lamp `(0,-9)` aiming north (30 deg, range 22, `shatterable:false`), plank 3x1 start `(-4,-4)`, stand `(-3,-3)`, seat `(-2,-2)`.
+  - Three earlier shapes failed and are recorded in `docs/DESIGN_JOURNAL.md`: an angled beam (lit crossing <1.5u, dash bypass), a 2u gap (wall-shadow wedge still dashable), and a plank centred in the doorway (fills the gap it must open). The passing rule: shadow a wide opening partially, walk beside the caster.
+  - `shatterable` defaults to `true`; only Room 2 sets `false`. `update_bolts` skips armored lamps, so bolts pass through them. Room 3's shatterable lamp is unchanged.
+  - The Room 2 validator now finds a dark, clear, reachable stand cell within grab range that can seat the block at `(-2,-2)`, then checks placement, a >5s route, and replays at exposure 100/60. The old `(-5,5)` assumption is gone.
+  - Not live-playtested. The main feel risk is the 37u / 6.9s walk; shorten the spawn-to-plank leg first if it reads as a chore.
+- **Validation:** `tools/validate_level.py levels/room02.json levels/room03.json levels/room04.json` -> all PASS (Room 2: no-move/dash route none, no bolt bypass, seam 37.0u 6.85s, replays 100/60 true with 0 lit cells); `python -m unittest discover -s tests -v` -> 9 passed; `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=5.28`; `compileall -q src/lightbender` clean; `git diff --check` clean.
+- **Next:** Live-playtest The Seam for feel and walk length, then settle the guard question (Topic 3); blocked by nothing.

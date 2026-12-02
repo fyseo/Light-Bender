@@ -188,6 +188,45 @@ def _geometry(world: World) -> list[str]:
     return errors
 
 
+def _find_stand(
+    world: World,
+    spawn: tuple[float, float],
+    block,
+    target: tuple[float, float],
+) -> tuple[float, float] | None:
+    """Nearest dark, clear, reachable cell that can grab ``block`` and seat it.
+
+    The block start is where the room authors it; the player must be able to
+    stand in the dark, within grab range of the block, and close enough to the
+    target cell for ``update_grab`` to accept the placement.
+    """
+    bx = float(block.pos.x)
+    bz = float(block.pos.z)
+    reach = config.GRAB_RANGE + 0.5
+    best: tuple[float, tuple[float, float]] | None = None
+    xmin, xmax, zmin, zmax = world.room.bounds
+    ix = math.ceil((bx - config.GRAB_RANGE) / STEP) * STEP
+    while ix <= bx + config.GRAB_RANGE:
+        iz = math.ceil((bz - config.GRAB_RANGE) / STEP) * STEP
+        while iz <= bz + config.GRAB_RANGE:
+            node = (ix, iz)
+            if (
+                math.hypot(ix - bx, iz - bz) <= config.GRAB_RANGE + 1e-9
+                and math.hypot(ix - target[0], iz - target[1]) <= reach + 1e-9
+                and xmin <= ix <= xmax
+                and zmin <= iz <= zmax
+                and not world.is_lit_at(ix, iz)
+                and _clear(world, node)
+                and _route(world, spawn, node) is not None
+            ):
+                score = math.hypot(ix - target[0], iz - target[1])
+                if best is None or score < best[0]:
+                    best = (score, node)
+            iz += STEP
+        ix += STEP
+    return None if best is None else best[1]
+
+
 def _fire_at_lamp(world: World, lamp_index: int = 0) -> bool:
     lamp = world.lamps[lamp_index]
     p = world.player.pos
@@ -339,45 +378,67 @@ def validate_room_file(path: Path) -> tuple[list[str], list[str]]:
         evidence.append(f"base route length={direct[1]:.1f}u time={direct[1] / config.MOVE_SPEED:.1f}s")
 
     if path.name == "room02.json":
+        # Beat check for "The Seam": the doorway is lit until a block is seated
+        # in the beam. The player must reach a dark stand cell, grab the block
+        # from there, and slide it into the beam in one placement.
         if direct is not None or dash_route is not None:
             errors.append("Room 2 has a no-block walking/dash bypass")
         if _fire_at_lamp(World(room)):
             errors.append("Room 2 lamp can be bolt-shattered as a block bypass")
             evidence.append("spawn bolt hit lamp (bypass)")
         else:
-            evidence.append("spawn bolt blocked; lamp remains live")
+            evidence.append("lamp cannot be extinguished; no bolt bypass")
         block = world.blocks[0] if world.blocks else None
-        if block is None or try_grab(
-            world, (float(block.pos.x), float(block.pos.z))
-        ) is None:
-            errors.append("Room 2 starting block is not grabbable")
+        if block is None:
+            errors.append("Room 2 has no block")
+            return errors, evidence
+        target = (-2.0, -2.0)  # the beam cell that shadows the doorway's west half
+        stand = _find_stand(world, room.spawn, block, target)
+        if stand is None:
+            errors.append("Room 2 has no dark stand cell that can seat the block")
         else:
-            update_grab(world, (-5.0, 5.0), FRAME)
-            placed = (round(float(block.pos.x)), round(float(block.pos.z))) == (-5, 5)
-            solved = _route(world, start, goal)
-            evidence.append(
-                f"slide target=(-5,5) placed={placed}; "
-                f"dark route={solved is not None}"
-            )
-            if not placed or solved is None:
-                errors.append("Room 2 block-shadow extension does not solve")
+            trial = World(room)
+            trial.player.pos.x, trial.player.pos.z = stand
+            seat = trial.blocks[0]
+            if try_grab(trial, (float(seat.pos.x), float(seat.pos.z))) is None:
+                errors.append("Room 2 block is not grabbable from the dark stand")
             else:
-                duration = solved[1] / config.MOVE_SPEED
-                if duration <= 5.0:
-                    errors.append("Room 2 route is not longer than five seconds")
-                for value in (100.0, config.EXPOSURE_RESPAWN):
-                    replay = World(room)
-                    replay.blocks[0].pos.x = -5.0
-                    replay.blocks[0].pos.z = 5.0
-                    replay.blocks[0].cell = (-5, 5)
-                    route = _route(replay, start, goal)
-                    result = _replay_path(replay, route[0], value) if route else (False, 0, 0, 0)
+                update_grab(trial, target, FRAME)
+                placed = (
+                    round(float(seat.pos.x)),
+                    round(float(seat.pos.z)),
+                ) == (round(target[0]), round(target[1]))
+                solved = _route(trial, start, goal)
+                evidence.append(
+                    f"stand=({stand[0]:.1f},{stand[1]:.1f}) target={target} "
+                    f"placed={placed} dark route={solved is not None}"
+                )
+                if not placed or solved is None:
+                    errors.append("Room 2 block-shadow seam does not solve")
+                else:
+                    duration = solved[1] / config.MOVE_SPEED
                     evidence.append(
-                        f"slide route exposure={value:.0f} replay={result[0]} "
-                        f"time={result[1]:.2f}s remaining={result[2]:.1f}"
+                        f"seam route={solved[1]:.1f}u {duration:.2f}s"
                     )
-                    if not result[0]:
-                        errors.append(f"Room 2 route fails at exposure {value:.0f}")
+                    if duration <= 5.0:
+                        errors.append("Room 2 route is not longer than five seconds")
+                    for value in (100.0, config.EXPOSURE_RESPAWN):
+                        replay = World(room)
+                        replay.blocks[0].pos.x = target[0]
+                        replay.blocks[0].pos.z = target[1]
+                        replay.blocks[0].cell = (int(target[0]), int(target[1]))
+                        route = _route(replay, start, goal)
+                        result = (
+                            _replay_path(replay, route[0], value)
+                            if route
+                            else (False, 0, 0, 0)
+                        )
+                        evidence.append(
+                            f"seam route exposure={value:.0f} replay={result[0]} "
+                            f"time={result[1]:.2f}s remaining={result[2]:.1f}"
+                        )
+                        if not result[0]:
+                            errors.append(f"Room 2 route fails at exposure {value:.0f}")
 
     if path.name == "room03.json":
         if len(world.blocks) != 1:

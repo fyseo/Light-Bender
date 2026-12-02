@@ -95,30 +95,47 @@ through.
 This teaches the real rule of the game: **a block in a beam makes a shadow you
 can walk in**, and the shadow is a place, not a decoration.
 
-**Design v1 (probe-verified, not yet validator-passed).** 30 × 24 room. Interior
-wall on `z = 0` with a 4 u gap. Lamp at `(-9, -7)` aimed at the gap, 30° cone,
-range 22. Block 2 × 1 starts in the dark at `(-3, -6)`; the player stands at
-`(-3, -4.5)`, grabs, and pushes it to `(-2, -3)`. The block's shadow covers the
-lit part of the gap and joins the dark west side to the dark north side. Route to
-the exit is ~38 u ≈ 7.1 s at 5.4 u/s, fully dark. No-move dark route: none.
+**Design v2 (validator-passed 2026-12-02).** 30 × 24 room. Interior wall on
+`z = 0` with a 4 u gap centred on `x = 0`. A lamp at `(0, -9)` fires straight
+north through the gap: 30° cone, range 22, **armored** (`shatterable: false`).
+The player spawns far east in the dark at `(12, -9)`; the exit is the far
+north-west at `(-8, 9)`. A 3 × 1 plank starts in the dark at `(-4, -4)`; the
+player walks to `(-3, -3)`, grabs, and slides it to `(-2, -2)`. The plank's
+shadow covers the doorway's west half; the seam is the strip from `x = -2` to
+`x ≈ -1`. Validator: no-move dark route none, no dash route, no bolt bypass,
+solved route 37.0 u / 6.85 s, full-dark replay at exposure 100 and 60.
 
-**Why the beam is angled.** If the lamp sits straight behind the doorway, the
-block has to sit in the doorway, and the block then blocks the very shadow
-entrance it creates (the player cannot pass through the 2 u-wide gap). Angling
-the beam lets the block sit diagonally off the walking line while still shading
-the opening. This is a general rule for "seam" rooms: **never make the caster
-and the crossing share a line**.
+**Why this geometry.** Three failed shapes came first:
+
+1. *Angled beam through the doorway.* The block could sit off the walking line,
+   but the beam crossed the gap at a shallow angle, so the lit band was under
+   1.5 u deep and a single dash cleared it. `_route(..., dash=True)` found a
+   bypass through the wall's shadow sliver.
+2. *Narrow 2 u gap.* Removed the walkable sliver but not the dash: the dash only
+   needs a dark landing, and the wall always throws a dark wedge beside the gap.
+3. *Straight beam, block in the doorway.* The block filled the opening it was
+   supposed to shadow.
+
+The passing shape is the third with the block **offset** to one side of a wide
+doorway: the plank shadows the west half, the east half stays lit, and the player
+walks the shadow *beside* the plank rather than through it. The lit crossing
+stays ~4 u thick, so no 4.5 u dash can clear it. General rule for seam rooms:
+**shadow a wide opening partially, and keep the walking lane beside the caster,
+not behind it.**
 
 **Beat list (4):**
-1. Walk the dark south half; see the beam and the lit doorway; learn it is not
-   crossable.
-2. Find the block in the dark; it is visibly the only loose object.
-3. Push it once into the beam; the seam appears in the doorway.
-4. Walk the seam, then the long dark route north-west to the exit.
+1. Spawn in the dark east half; see the beam standing in the broken wall; the
+   direct line to the exit is lit.
+2. Walk the long dark way around the lamp (south, then west) to the doorway.
+3. Find the plank; slide it once into the beam; the doorway's west half goes
+   dark.
+4. Walk the seam through the doorway, then the dark north-west route to the exit.
 
-**Open on this room:** whether the 11 u dark approach is too much walking for a
-tutorial; whether the block should start closer to the doorway (fewer, clearer
-beats) at the cost of the "find the tool" beat.
+**Open on this room:** the 37 u route is 6.9 s of pure walking plus the manual
+slide — check in a live playtest whether that reads as "a journey" or "a chore".
+If it is a chore, shorten the spawn-to-plank leg before touching the seam
+geometry. A second beat (drag the plank once more to widen the seam for a
+side pocket) is possible but not needed for the tutorial.
 
 ### Room 3 — "The Dial" (shipped)
 **Aim** + **extinguish**: rotate the prism so the beam stops covering the route,
@@ -232,7 +249,8 @@ These came out of reading the engine and building the probe. They are the
    "push it across the room" beat is really N discrete placements with a walk
    between each. Budget them.
 6. **The caster blocks its own shadow entrance.** A block in a doorway shadows
-   the doorway but also fills it. This is why seam rooms angle the beam.
+   the doorway but also fills it. Seam rooms therefore shadow a *wide* opening
+   partially and put the walking lane beside the caster, not behind it.
 7. **Bolt range is finite: 0.6 s × 22 u/s = 13.2 u.** A lamp farther than that
    from any reachable cell cannot be sniped.
 8. **Every lamp is shatterable, and shattering only ever adds dark.** So a
@@ -271,3 +289,10 @@ These came out of reading the engine and building the probe. They are the
   room-card wording, guard parked, Room 5 deferred. "The Seam" chosen as the
   Room 2 candidate; probe confirmed a diagonal beam through a doorway is the
   only arrangement that yields a dark route on both sides of the wall.
+- **2026-12-02** — "The Seam" rebuilt and validator-passed. Three geometries
+  failed the dash/self-block checks before the centred-beam, offset-plank version
+  passed (37.0 u, 6.85 s, 0 lit cells, replays at 100/60). The lamp is armored
+  (`shatterable: false`) because every shatterable lamp in a shadow room is a
+  bypass. Room 2's validator branch is now a real beat check (dark stand cell,
+  grab, single placement, route duration, replays) instead of the old `(-5,5)`
+  nudge.

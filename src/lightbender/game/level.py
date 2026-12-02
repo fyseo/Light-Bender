@@ -71,6 +71,7 @@ class LampSpec:
     color: Vec3
     sweep_deg: float = 0.0
     sweep_speed: float = 0.0
+    shatterable: bool = True
 
 
 @dataclass(slots=True)
@@ -246,6 +247,9 @@ def _parse_lamp(value: Any, index: int) -> LampSpec:
     color = _vector(_require(raw, "color", path), f"{path}color", 3)
     sweep_deg = _number(raw["sweep_deg"], f"{path}sweep_deg") if "sweep_deg" in raw else 0.0
     sweep_speed = _number(raw["sweep_speed"], f"{path}sweep_speed") if "sweep_speed" in raw else 0.0
+    shatterable = raw.get("shatterable", True)
+    if not isinstance(shatterable, bool):
+        raise LevelError(f"{path}shatterable must be true or false (got {shatterable!r})")
 
     if math.hypot(direction[0], direction[1]) == 0.0:
         raise LevelError(f"{path}dir must be non-zero (got {list(direction)})")
@@ -276,6 +280,7 @@ def _parse_lamp(value: Any, index: int) -> LampSpec:
         color=(color[0], color[1], color[2]),
         sweep_deg=sweep_deg,
         sweep_speed=sweep_speed,
+        shatterable=shatterable,
     )
 
 

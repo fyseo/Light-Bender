@@ -83,16 +83,16 @@ the sequence; its beat below is a future rehearsal note, not verified progress.
 Talk: “The block is not just cover; its shadow is the same geometry used for
 damage.”
 
-### 10–20 seconds — Room 2: The Lever
+### 10-20 seconds - Room 2: The Seam
 
-1. Confirm the lower-right room card says **THE LEVER**.
-2. [UNVERIFIED] Hold right mouse and slide the lever block across the chamber.
-3. [UNVERIFIED] Use the block's shadow to cross the lit floor and reach the exit.
+1. Confirm the lower-right room card says **THE SEAM**.
+2. [UNVERIFIED] Walk the long dark way around the lamp to the plank by the broken wall.
+3. [UNVERIFIED] Slide the plank into the beam; the doorway goes dark and a seam opens through it.
+4. [UNVERIFIED] Walk the seam, then follow the dark route to the exit.
 
-Talk: “Room 2 turns grabbing and grid placement into shadow geometry.”
+Talk: “The plank did not block the light. It made a place in it that you can stand.”
 
-Room 2 has a known current audit failure: its advertised path and solution
-need live redesign/verification before this beat is considered complete.
+Not yet live-playtested end to end; the validator proves the route, not the feel.
 
 ### 20–35 seconds — Room 3: The Dial
 

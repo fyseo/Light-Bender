@@ -1,19 +1,21 @@
 {
-  "name": "The Lever",
-  "hint": "Nudge the violet lever one cell north. Its shadow must cover the whole run to the exit.",
-  "bounds": [-16.0, 16.0, -16.0, 16.0],
-  "spawn": [-4.0, 4.5],
-  "exit": {"x": 15.0, "z": -15.0, "radius": 1.2},
+  "name": "The Seam",
+  "hint": "The beam pours through the broken wall. Put something in its way and the dark will come with you.",
+  "bounds": [-15.0, 15.0, -12.0, 12.0],
+  "spawn": [12.0, -9.0],
+  "exit": {"x": -8.0, "z": 9.0, "radius": 1.2},
   "walls": [
-    {"x": 0.0, "z": 15.75, "w": 32.0, "d": 0.5, "h": 1.2},
-    {"x": 0.0, "z": -15.75, "w": 32.0, "d": 0.5, "h": 1.2},
-    {"x": -15.75, "z": 0.0, "w": 0.5, "d": 31.0, "h": 1.2},
-    {"x": 15.75, "z": 0.0, "w": 0.5, "d": 31.0, "h": 1.2}
+    {"x": 0.0, "z": 11.75, "w": 30.0, "d": 0.5, "h": 1.2},
+    {"x": 0.0, "z": -11.75, "w": 30.0, "d": 0.5, "h": 1.2},
+    {"x": -14.75, "z": 0.0, "w": 0.5, "d": 23.0, "h": 1.2},
+    {"x": 14.75, "z": 0.0, "w": 0.5, "d": 23.0, "h": 1.2},
+    {"x": -8.25, "z": 0.0, "w": 12.5, "d": 0.5, "h": 1.2},
+    {"x": 8.25, "z": 0.0, "w": 12.5, "d": 0.5, "h": 1.2}
   ],
   "blocks": [
-    {"x": -5.0, "z": 4.0, "w": 0.8, "d": 0.8, "angle_deg": 0}
+    {"x": -4.0, "z": -4.0, "w": 3.0, "d": 1.0, "angle_deg": 0}
   ],
   "lamps": [
-    {"x": -15.0, "z": 15.0, "dir": [1.0, -1.0], "cone_deg": 100.0, "range": 44.0, "color": [1.0, 0.7, 0.36]}
+    {"x": 0.0, "z": -9.0, "dir": [0.0, 1.0], "cone_deg": 30.0, "range": 22.0, "color": [1.0, 0.7, 0.36], "shatterable": false}
   ]
 }

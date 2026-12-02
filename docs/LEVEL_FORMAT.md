@@ -68,6 +68,7 @@ light.
 | `cone_deg` | float | degrees | **Full** cone angle; must be `1 .. 360`. |
 | `range` | float | world units | Floor reach; must be `> 0`. |
 | `color` | `[float, float, float]` | linear RGB | Three channels, each in `0 .. 1`. |
+| `shatterable` | bool | — | Optional, default `true`. `false` makes the lamp armored: bolts pass through and it can never be extinguished. Use it when a room's solve depends on the lamp staying alive. |
 
 `room_cones` converts each lamp to `shadow_volume.Cone(pos, dir, cone_deg, range)`.
 `room_casters` returns every wall footprint and every starting block footprint

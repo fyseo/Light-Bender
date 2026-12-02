@@ -746,6 +746,8 @@ def update_bolts(world, dt: float) -> None:
         for lamp in world.lamps:
             if not getattr(lamp, "alive", True):
                 continue
+            if not getattr(lamp, "shatterable", True):
+                continue  # armored lamp: bolts pass through, cannot extinguish it
             center = (float(lamp.pos.x), float(lamp.pos.z))
             t = _segment_circle_hit(start, end, center, hit_radius)
             if t is not None and (nearest is None or t < nearest[0]):
@@ -1064,6 +1066,16 @@ def _run_checks() -> float:
             break
     assert lamp9.shatter_left > 0.0, "lamp not shattered by bolt"
     assert len(world9.bolts) == 0, "shattered-lamp bolt not removed"
+
+    # an armored lamp is immune: the bolt passes through and the lamp stays live
+    player10 = _make_player(0.0, 0.0, value=50.0)
+    lamp10 = _make_lamp(11, 1.5, 0.0)
+    lamp10.shatterable = False
+    world10 = _FakeWorld(player10, lamps=[lamp10])
+    assert try_bolt(world10, (1.5, 0.0)) is not None
+    for _ in range(60):
+        update_bolts(world10, 1.0 / 60.0)
+    assert lamp10.shatter_left == 0.0, "armored lamp was shattered"
 
     # expired bolts are removed
     world9.bolts.append(Bolt(id=world9.new_id(), pos=glm.vec3(0.0), radius=0.0,

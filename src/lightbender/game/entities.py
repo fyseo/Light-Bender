@@ -128,6 +128,7 @@ class Lamp(Entity):
     flicker_left: float = 0.0
     sweep_deg: float = 0.0
     sweep_speed: float = 0.0
+    shatterable: bool = True
     _sweep_phase: float = field(default=0.0, init=False, repr=False)
 
     def cone(self) -> Cone:

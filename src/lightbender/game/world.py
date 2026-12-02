@@ -66,6 +66,7 @@ class World:
                     base_range=spec.range,
                     sweep_deg=spec.sweep_deg,
                     sweep_speed=spec.sweep_speed,
+                    shatterable=spec.shatterable,
                 )
             )
             next_id += 1
