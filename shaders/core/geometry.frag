@@ -38,6 +38,7 @@ uniform vec2 uSensePos;
 uniform float uSenseRadius;
 uniform float uSenseStrength;
 uniform vec3 uSenseColor;
+uniform float uWallFade;    // wall top fade height 0..1.2 (0 = no fade)
 
 void main() {
     vec3 N = normalize(vNormal);
@@ -77,6 +78,16 @@ void main() {
         float sense_mask = sense_zone * (1.0 - clamp(lampLum, 0.0, 1.0));
         float sense_form = 0.65 + 0.35 * max(N.y, 0.0);
         color += uSenseColor * uSenseStrength * sense_mask * sense_form;
+    }
+
+    // Wall top fade into mist: vertical faces (N.y near 0) near height 1.2
+    // fade into the backdrop mist color. uWallFade = 0 disables this.
+    if (uWallFade > 0.0 && abs(N.y) < 0.15) {
+        float wall_top = 1.2;
+        float fade_start = wall_top - uWallFade;
+        float wall_fade = smoothstep(fade_start, wall_top, vWorldPos.y);
+        vec3 mist_color = vec3(0.105, 0.145, 0.185);
+        color = mix(color, mist_color, wall_fade);
     }
 
     // Cosmetic violet penumbra rim around lit pools. Never used for damage.

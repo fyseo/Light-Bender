@@ -79,6 +79,11 @@ class Shader:
         if location >= 0:
             GL.glUniform3f(location, float(value[0]), float(value[1]), float(value[2]))
 
+    def set_vec4(self, name: str, value) -> None:
+        location = self.loc(name)
+        if location >= 0:
+            GL.glUniform4f(location, float(value[0]), float(value[1]), float(value[2]), float(value[3]))
+
     def set_mat4(self, name: str, value) -> None:
         location = self.loc(name)
         if location >= 0:

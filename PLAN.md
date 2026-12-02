@@ -502,10 +502,15 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   Copy/layout are functional placeholders for the later D6 story/legibility pass.
 - **2026-12-02:** **Backdrop implemented — cold slate.** Deep blue-grey basin,
   black water, amber rim highlights on distant drowned fragments. Procedural mist
-  drift and water ripple. Rendered at infinite depth behind room geometry; low
-  walls (1.2 u) frame the view in every room. `shaders/core/backdrop.{vert,frag}`.
+  drift and water ripple. Rendered on a camera-relative far-plane quad behind
+  room geometry; low walls (1.2 u) frame the view in every room.
+  `shaders/core/backdrop.{vert,frag}`.
   Future chapter palette swaps (petrol teal, warm dusk, near-mono) noted but not
   scheduled.
+- **2026-12-02:** Backdrop variant pass selected **suspended_layers** mist and
+  **mirror_black** water, matching the design brief's layered atmosphere and
+  black basin. The horizon tracks the camera relative to the world-Y=0 basin
+  plane; the backdrop remains cosmetic only.
 
 ---
 
@@ -765,3 +770,53 @@ entries.
 - **Notes:** The backdrop is now a background layer, not a skybox competing with room depth. It is drawn first with `GL_DEPTH_TEST` off and `glDepthMask(false)`, then both are restored before room geometry. `edge_coverage` is the regression signal: it fell to `0.00%` when the bug shipped and returns to `1.22-1.32%` with the fix. Room 1 content and spawn were left untouched in this commit.
 - **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2714 edge_coverage=1.32%`; `tools/validate_level.py levels/room01.json levels/room02.json` -> both PASS; `python -m unittest discover -s tests -v` -> 9 passed; `git diff --check` clean.
 - **Next:** Same as before: live-playtest The Seam, then the guard question; blocked by nothing.
+### Handoff - Backdrop variant generation & depth fix - 2026-12-02
+- **Status:** complete (depth fix) / in progress (variant generation via subagent)
+- **Result:**
+  1. Fixed backdrop occluding room geometry: fullscreen quad was drawn first with depth test/write on at NDC z=0.5, so it covered everything. Fix: quad at far plane (z=1.0), backdrop pass disables depth test/write, then restores for room geometry. `edge_coverage` recovered from 0.00% → 1.32%.
+  2. ROOM_SEQUENCE trimmed to rooms 1-2 only (Awakening → The Seam).
+  3. Subagent launched to generate 48 backdrop variants (4 mist × 4 water × 3 cameras) for visual review.
+- **Files / git:** `shaders/core/backdrop.vert`, `src/lightbender/render/renderer.py`, `PLAN.md` committed in `36c7767`; `tools/backdrop_variants.py` created (not committed, subagent will finalize).
+- **Notes:**
+  - Current live backdrop: cold slate (deep blue-grey stone, black water, amber rim), subtle 2-layer mist drift, gentle water ripple, horizon follows camera.
+  - Variant matrix for review:
+    - Mist: ground_hug, suspended_layers, reactive_thin, volumetric_shafts
+    - Water: mirror_black, living_surface, deep_opaque, petrol_sheen
+    - Cameras: Room 1 spawn (-6,-6), Room 1 exit (10,10), Room 2 doorway (0,0)
+  - Horizon should follow camera (world Y=0 = water plane), not fixed screen-space.
+  - Mist should feel like it wraps the basin, not a flat overlay.
+  - Water read at gameplay distance: mirror-black with amber rim catches is the baseline; living surface as alternative.
+  - All changes are cosmetic only — never affect `is_lit()`, exposure, or gameplay.
+- **Validation:** `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2714 edge_coverage=1.32%`; `tools/validate_level.py levels/room01.json levels/room02.json` → both PASS; `python -m unittest discover -s tests -v` → 9 passed; `git diff --check` clean.
+- **Next:** Review variant screenshots in `captures/` when subagent completes; pick mist/water combo; wire final shader into renderer with depth-aware pass; then live-playtest The Seam and settle guard question (Topic 3).
+- **Blocked by:** variant screenshots (subagent running).
+
+### Handoff — Backdrop variants generated — 2026-12-02
+- Status: paused
+- Result: Fixed the local variant-capture tool's matrix upload and mist shader issues; generated all 48 requested combinations and camera views. Selected the design-brief default (`suspended_layers` + `mirror_black`) when the user was unavailable, then wired a camera-relative far-plane backdrop with a world-Y=0 basin horizon.
+- Files / git: `src/lightbender/render/renderer.py`, `shaders/core/backdrop.{vert,frag}`, `docs/DESIGN_JOURNAL.md`, `PLAN.md`, and `tools/backdrop_variants.py`; captures/contact sheets are gitignored. Existing unrelated local edits retained; no commit.
+- Notes: Variant sheets are backdrop-only mockups, not Room 1/2 composites. The render pass keeps depth test/write disabled only for the backdrop, then restores both before room geometry. Interactive visual confirmation through both rooms remains outstanding.
+- Validation: 48 variant captures at 1600×900; `python -m py_compile tools/backdrop_variants.py`; package compile; Room 1/2 validators PASS; all 9 unit tests pass; final `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2721 edge_coverage=1.32% lit=54.1% black=45.9% ms_per_frame=9.27 size=1600x900`. Whole-worktree `git diff --check` still flags trailing whitespace in the pre-existing local `tools/backdrop_mock.py` edit.
+- Next: Live-check the backdrop through low walls in Rooms 1 and 2, then playtest The Seam and settle the guard question (Topic 3); blocked by the interactive-app safety restriction recorded in the prior handoff.
+
+### Handoff — Signoff / Windows Python launcher — 2026-12-02
+- Status: paused
+- Result: Diagnosed the user's `py main.py` launch failure without changing the environment: the Windows `py.exe` launcher fails when dispatching to this workspace's activated `.venv`; invoking the venv interpreter through `python` succeeds.
+- Files / git: `PLAN.md` handoff only; prior unstaged backdrop work and unrelated local edits retained; no commit.
+- Notes: With `.venv` active, use `python main.py` or `.\.venv\Scripts\python.exe main.py`. Backdrop implementation is in place, but visual low-wall confirmation and the live Seam playtest remain open.
+- Validation: Reproduced `py --version` failure when `VIRTUAL_ENV` points to the project path; `python --version` resolved to `.venv\Scripts\python.exe` and succeeded. Existing whole-tree `git diff --check` warning is the trailing whitespace in the local `tools/backdrop_mock.py` edit.
+- Next: Resume the interactive Room 1/2 visual check and The Seam playtest when available; blocked by the previously recorded interactive-app safety restriction.
+### Handoff - Backdrop bounds-aware fog + wall fade - 2026-12-02
+- **Status:** complete
+- **Result:** Implemented per-room bounds-aware fog that thickens past room bounds, and wall-top fade into mist. The backdrop shader now computes world XZ per fragment and applies fog based on distance from room bounds (inside = clear, outside = progressively thicker). Wall geometry fades into mist color at its top when `wall_fade > 0`.
+- **Files / git:** `shaders/core/backdrop.{vert,frag}`, `shaders/core/geometry.frag`, `src/lightbender/engine/shader.py` (added set_vec4), `src/lightbender/render/renderer.py`, `src/lightbender/game/level.py` (BackdropSpec + parsing), `src/lightbender/app.py` (calls set_backdrop_fog), `levels/room01.json`, `levels/room02.json` (backdrop settings), `tools/backdrop_variants.py` (variant generator); committed with this entry.
+- **Notes:**
+  - **Backdrop shader** (`backdrop.frag`): new uniforms `uRoomBounds`, `uFogStart`, `uFogEnd`, `uWallFade`. Computes `water_xz` (world XZ at water plane) and applies `bounds_fog = smoothstep(uFogStart, uFogEnd, dist_outside)`. Also adds vertical falloff for rays looking down at water. Total fog blends scene with mist color.
+  - **Geometry shader** (`geometry.frag`): new uniform `uWallFade`. Vertical faces (|N.y| < 0.15) near height 1.2 fade into mist color over `uWallFade` units.
+  - **Level format**: optional `"backdrop"` object with `fog_start`, `fog_end`, `wall_fade`. Defaults: `fog_start=0.5`, `fog_end=4.0`, `wall_fade=0.0`.
+  - **Room 1 (Awakening)**: `fog_start=0.5`, `fog_end=3.0`, `wall_fade=0.0` — tutorial, clear hard bounds.
+  - **Room 2 (The Seam)**: `fog_start=0.0`, `fog_end=4.0`, `wall_fade=0.8` — walls fade into basin mist, fog starts at bounds.
+  - **Room 3-5**: can be tuned per level when designed.
+  - **Shader method**: added `Shader.set_vec4()` for vec4 uniforms.
+- **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2843 edge_coverage=1.32%`; `tools/validate_level.py levels/room01.json levels/room02.json` -> both PASS; `python -m unittest discover -s tests -v` -> 9 passed; `git diff --check` clean.
+- **Next:** Live-playtest The Seam to verify fog feel and wall fade; then guard question (Topic 3).

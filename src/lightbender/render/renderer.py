@@ -83,6 +83,12 @@ class Renderer:
         self.sense_strength = float(config.SHADOW_SENSE_STRENGTH)
         self.sense_color = glm.vec3(*config.SHADOW_SENSE_COLOR)
         self._time_accum = 0.0
+        # Room bounds for backdrop bounds-aware fog (xmin, xmax, zmin, zmax)
+        self.room_bounds: tuple[float, float, float, float] = (-12.0, 12.0, -12.0, 12.0)
+        # Fog parameters (per-room, set when room loads)
+        self.fog_start: float = 0.5    # fog begins this many units inside bounds
+        self.fog_end: float = 4.0      # fog opaque this many units outside bounds
+        self.wall_fade: float = 0.0    # wall top fade height (0 = no fade)
         # HUD state, pushed by the game each frame. All procedural: no textures.
         self.hud_show = 0.0
         self.hud_exposure = 1.0
@@ -100,6 +106,7 @@ class Renderer:
         if self.lightmap is not None:
             self.lightmap.destroy()
         self.lightmap = LightmapSystem(bounds, config.LIGHTMAP_SIZE if size is None else size)
+        self.room_bounds = bounds  # store for backdrop bounds-aware fog
 
     def set_light_environment(self, cones, casters, ambient: float = 0.0) -> None:
         """Rebuild the lightmap from the current lamps and shadow casters.
@@ -111,6 +118,17 @@ class Renderer:
         self._casters = list(casters)
         if self.lightmap is not None:
             self.lightmap.rebuild(self._cones, self._casters, ambient)
+
+    def set_backdrop_fog(self, fog_start: float = 0.5, fog_end: float = 4.0, wall_fade: float = 0.0) -> None:
+        """Set per-room backdrop fog parameters.
+
+        fog_start: fog begins this many units INSIDE bounds (default 0.5u)
+        fog_end: fog opaque this many units OUTSIDE bounds (default 4.0u)
+        wall_fade: wall top fade height 0..1.2 (0 = no fade, default 0)
+        """
+        self.fog_start = fog_start
+        self.fog_end = fog_end
+        self.wall_fade = wall_fade
 
     def reload_shaders(self) -> None:
         """Recompile every program from disk. Bound to F5 in the harness."""
@@ -155,9 +173,9 @@ class Renderer:
         GL.glCullFace(GL.GL_BACK)
         GL.glFrontFace(GL.GL_CCW)
 
-        # --- backdrop (fills the background; never writes depth) ---
+        # --- camera-relative far-plane backdrop (never writes depth) ---
         # Drawn first with depth test/write off so it cannot occlude room
-        # geometry. It is a background layer, not a skybox behind the far plane.
+        # geometry; the shader follows this camera's view and projection.
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glDepthMask(GL.GL_FALSE)
         shader = self.sh_backdrop
@@ -167,6 +185,12 @@ class Renderer:
         shader.set_mat4("uView", view)
         shader.set_mat4("uProj", projection)
         shader.set_vec3("uCameraPos", eye)
+        # Bounds-aware fog uniforms
+        xmin, xmax, zmin, zmax = self.room_bounds
+        shader.set_vec4("uRoomBounds", (xmin, xmax, zmin, zmax))
+        shader.set_float("uFogStart", self.fog_start)
+        shader.set_float("uFogEnd", self.fog_end)
+        shader.set_float("uWallFade", self.wall_fade)
         self.quad.draw()
         GL.glDepthMask(GL.GL_TRUE)
         GL.glEnable(GL.GL_DEPTH_TEST)
@@ -206,6 +230,7 @@ class Renderer:
                 self.sense_strength if self.sense_enabled else 0.0,
             )
             shader.set_vec3("uSenseColor", self.sense_color)
+            shader.set_float("uWallFade", self.wall_fade)
         else:
             shader.set_int("uUseLightmap", 0)
             shader.set_float("uAmbient", 1.0)
@@ -216,6 +241,7 @@ class Renderer:
             shader.set_float("uSenseRadius", self.sense_radius)
             shader.set_float("uSenseStrength", 0.0)
             shader.set_vec3("uSenseColor", self.sense_color)
+            shader.set_float("uWallFade", self.wall_fade)
 
         for instance in instances:
             shader.set_mat4("uModel", instance.model)

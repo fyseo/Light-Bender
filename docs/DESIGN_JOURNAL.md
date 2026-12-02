@@ -161,7 +161,7 @@ combinations. Not committed.
 
 ---
 
-## 5. World backdrop — the drowned lighthouse **[idea]**
+## 5. World backdrop — the drowned lighthouse **[locked]**
 
 The world outside the play space is a drowned lighthouse in a deep-slate basin:
 
@@ -174,8 +174,9 @@ The world outside the play space is a drowned lighthouse in a deep-slate basin:
 
 Rules: it is backdrop only. It never affects `is_lit()`, exposure or collision,
 and it never adds a second light source to the gameplay lightmap. All geometry
-and texture stay procedural (RULES B.14). Recorded in `PLAN.md` §6d but not
-scheduled — build it after the rooms are locked, otherwise it will be rebuilt.
+and texture stay procedural (RULES B.14). The first-pass visual is locked to
+cold slate with suspended mist layers and mirror-black water; future chapter
+palette swaps remain unscheduled.
 
 **Why it matters for level design:** the backdrop is what makes a room read as a
 place. Rooms currently end at a wall; the basin should be visible over/through
@@ -287,21 +288,27 @@ These came out of reading the engine and building the probe. They are the
 
 **Palette:** deep blue-grey stone (#0B0E16 floor, #1B2430 grid), black water, amber
 (0.95, 0.65, 0.25) is the only warmth — lamps, exit pulse, ruin rim highlights.
-Player core/eyes stay light grey (per character feel). Mist and water ripple are
-subtle, procedural, backdrop-only (never feeds `is_lit()` or exposure).
+Player core/eyes stay light grey (per character feel). The selected treatment is
+**suspended mist layers + mirror-black water** with a restrained amber catch at
+the basin edge and a cool rim on distant fragments. Mist drift and water ripple
+are subtle, procedural, and backdrop-only (never feed `is_lit()` or exposure).
 
 **Implementation:** `shaders/core/backdrop.{vert,frag}` rendered first in the
-geometry pass at infinite depth (depth = 1.0), so room geometry occludes it.
-Low walls (1.2 u) let the basin/ruins show above them in every room. Time
-uniform driven by `App.time` (fixed 1/60 steps). `F2`/`F3` unchanged — backdrop
-is pure cosmetic.
+geometry pass on a camera-relative far-plane quad, with depth testing/writes
+disabled for the pass and restored before room geometry. Its horizon is derived
+from the camera and the world-Y=0 basin plane instead of a fixed screen row.
+Low walls (1.2 u) let the basin/ruins show through the open view. Time uniform
+is driven by `App.time` (fixed 1/60 steps). `F2`/`F3` unchanged — backdrop is
+pure cosmetic.
 
 **Future per-chapter shifts:** the journal notes we may swap palettes for an
 epilogue or late chapter (petrol teal, warm dusk, near-mono), but cold slate is
 the baseline for the main journey.
 
-**Validation:** `main.py --selftest` → `SELFTEST_OK`; all 9 unit tests pass;
-`tools/validate_level.py` Rooms 1–4 all PASS.
+**Validation:** `main.py --selftest` → `SELFTEST_OK frames=120
+edge_coverage=1.32%`; all 9 unit tests pass; `tools/validate_level.py` Rooms 1
+and 2 PASS. Variant-only captures cover 4 mist × 4 water × 3 camera positions;
+full live visual playtest remains open.
 
 ---
 
@@ -322,3 +329,6 @@ the baseline for the main journey.
   depth behind room geometry; low walls frame the drowned basin and distant
   ruins in every room. Subtle mist drift and water ripple driven by `App.time`.
   Future chapter palette swaps noted but not scheduled.
+- **2026-12-02** — First backdrop pass refined to a camera-relative far-plane
+  quad with a world-Y=0 basin horizon. Selected suspended mist layers and
+  mirror-black water after variant captures; live visual room review remains.

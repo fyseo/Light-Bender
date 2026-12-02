@@ -1,88 +1,117 @@
 #version 330 core
 in vec2 v_uv;
+in vec3 v_world_ray;
 out vec4 out_col;
+
 uniform float u_time;
-uniform vec2 u_res;
-uniform mat4 uView;
-uniform mat4 uProj;
 uniform vec3 uCameraPos;
+uniform vec4 uRoomBounds;   // xmin, xmax, zmin, zmax
+uniform float uFogStart;    // distance from bounds where fog begins (u)
+uniform float uFogEnd;      // distance from bounds where fog is opaque (u)
+uniform float uWallFade;    // height (0-1.2) where walls fade into mist; 0 = no fade
 
-// cheap hash
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+const float BASIN_RADIUS = 20.0;
 
-// layered mist
-float mist(vec2 uv, float t, float speed, float scale, float alpha) {
-    vec2 p = uv * scale + vec2(t * speed, 0.0);
-    float n = 0.50 * hash(floor(p)) + 0.25 * hash(floor(p * 2.0)) + 0.12 * hash(floor(p * 4.0));
-    return smoothstep(0.45, 0.55, n) * alpha;
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
-// water ripple (very subtle)
-float water(vec2 uv, float t) {
-    float d = 0.0;
-    for (int i = 0; i < 3; i++) {
-        float f = 1.5 + float(i) * 0.7;
-        float s = 0.03 + float(i) * 0.01;
-        d += s * sin(f * uv.y + t * 0.15 + hash(vec2(uv.x * 0.1, float(i))) * 6.28);
+float value_noise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(cell);
+    float b = hash(cell + vec2(1.0, 0.0));
+    float c = hash(cell + vec2(0.0, 1.0));
+    float d = hash(cell + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float mist_layer(vec3 ray, float height, float scale, float drift, float strength) {
+    if (ray.y >= -0.01) {
+        return 0.0;
     }
-    return d;
-}
 
-// COLD SLATE palette
-vec3 palette_sky(float y) {
-    // y = 0 horizon .. 1 zenith
-    return mix(vec3(0.04, 0.05, 0.07), vec3(0.08, 0.10, 0.14), y);
+    float distance = (height - uCameraPos.y) / ray.y;
+    if (distance <= 0.0 || distance >= BASIN_RADIUS) {
+        return 0.0;
+    }
+
+    vec2 world_xz = (uCameraPos + ray * distance).xz;
+    vec2 p = world_xz * scale + vec2(u_time * drift, u_time * drift * 0.43);
+    float clouds = smoothstep(0.34, 0.72, value_noise(p));
+    float distance_fade = 1.0 - distance / BASIN_RADIUS;
+    return clouds * strength * distance_fade;
 }
-vec3 palette_water(float n) {
-    return mix(vec3(0.01, 0.015, 0.02), vec3(0.03, 0.04, 0.06), n);
-}
-vec3 palette_ruin() { return vec3(0.12, 0.14, 0.17); }
-vec3 palette_accent() { return vec3(0.95, 0.65, 0.25); }
 
 void main() {
-    float aspect = u_res.x / u_res.y;
-    vec2 uv = v_uv * 2.0 - 1.0;
-    uv.x *= aspect;
+    vec3 ray = normalize(v_world_ray);
+    float horizon_ray_y = -uCameraPos.y / BASIN_RADIUS;
+    float sky_mask = smoothstep(horizon_ray_y - 0.012, horizon_ray_y + 0.012, ray.y);
 
-    // horizon at v_uv.y ~= 0.45
-    float horizon = 0.45;
-    float sky_t = smoothstep(horizon, 1.0, v_uv.y);
-    float water_t = smoothstep(0.0, horizon, v_uv.y);
+    float sky_t = smoothstep(horizon_ray_y, 0.22, ray.y);
+    vec3 sky = mix(
+        vec3(0.035, 0.045, 0.065),
+        vec3(0.080, 0.100, 0.140),
+        sky_t
+    );
 
-    vec3 sky = palette_sky(sky_t);
-    float mist_amt = mist(uv * 0.5, u_time, 0.02, 6.0, 0.18)
-                   + mist(uv * 0.2, u_time, 0.05, 3.0, 0.10);
-    sky = mix(sky, vec3(0.02, 0.02, 0.03), mist_amt * 0.6);
+    float water_distance = min(uCameraPos.y / max(-ray.y, 0.02), BASIN_RADIUS);
+    vec2 water_xz = (uCameraPos + ray * water_distance).xz;
+    float wave = sin(water_xz.x * 0.31 + u_time * 0.12)
+        * sin(water_xz.y * 0.24 - u_time * 0.09);
+    float fresnel = pow(clamp(1.0 - abs(ray.y), 0.0, 1.0), 3.0);
+    vec3 water = vec3(0.004, 0.007, 0.012) * (0.94 + wave * 0.06);
+    water = mix(water, vec3(0.035, 0.045, 0.065), fresnel * 0.42);
+    float horizon_catch = exp(-pow((ray.y - horizon_ray_y) * 80.0, 2.0));
+    water += vec3(0.95, 0.65, 0.25) * horizon_catch * (0.045 + 0.012 * wave);
 
-    // water band
-    vec2 wuv = uv;
-    wuv.y = (wuv.y - horizon) / (0.0 - horizon);
-    float ripple = water(wuv, u_time);
-    float water_n = smoothstep(0.0, 1.0, wuv.y + ripple * 0.02);
-    vec3 water_col = palette_water(water_n);
+    vec3 color = mix(water, sky, sky_mask);
 
-    // distant ruins (simple silhouette layer)
-    float ruin = 0.0;
-    for (int i = 0; i < 5; i++) {
-        float x = hash(vec2(float(i), 0.0)) * 2.0 - 1.0;
-        float w = 0.15 + hash(vec2(float(i), 1.0)) * 0.1;
-        float h = 0.3 + hash(vec2(float(i), 2.0)) * 0.4;
-        float d = abs((uv.x - x) * aspect) - w;
-        float v = smoothstep(0.0, 0.02, -d) * smoothstep(horizon, horizon + h, v_uv.y);
-        ruin = max(ruin, v);
+    float elevation = ray.y - horizon_ray_y;
+    float ruins = 0.0;
+    float rim = 0.0;
+    for (int i = 0; i < 6; ++i) {
+        float id = float(i);
+        float center = hash(vec2(id, 0.0)) - 0.5;
+        float width = 0.045 + hash(vec2(id, 1.0)) * 0.075;
+        float height = 0.045 + hash(vec2(id, 2.0)) * 0.16;
+        float screen_x = v_uv.x * 2.0 - 1.0;
+        float body = 1.0 - smoothstep(width, width + 0.025, abs(screen_x - center));
+        float bottom = smoothstep(-0.018, 0.008, elevation);
+        float top = 1.0 - smoothstep(height, height + 0.018, elevation);
+        ruins = max(ruins, body * bottom * top);
+        float top_edge = smoothstep(height - 0.012, height, elevation)
+            * (1.0 - smoothstep(height, height + 0.012, elevation));
+        rim = max(rim, body * top_edge);
     }
-    vec3 ruin_col = palette_ruin();
+    color = mix(color, vec3(0.060, 0.080, 0.105), ruins * 0.78);
+    color += vec3(0.38, 0.48, 0.60) * rim * 0.045;
 
-    vec3 col = mix(water_col, sky, sky_t);
-    col = mix(col, ruin_col, ruin * 0.7);
+    float mist = mist_layer(ray, 2.0, 0.075, 0.018, 0.34);
+    mist += mist_layer(ray, 4.5, 0.052, -0.012, 0.28);
+    mist += mist_layer(ray, 7.0, 0.036, 0.008, 0.22);
+    color = mix(color, vec3(0.105, 0.145, 0.185), clamp(mist, 0.0, 0.55));
 
-    // faint rim highlight on ruin tops (catches the ambient amber)
-    float rim = smoothstep(horizon + 0.35, horizon + 0.37, v_uv.y) * ruin;
-    col += palette_accent() * rim * 0.06;
+    // --- bounds-aware fog: thickens as you go past room bounds ---
+    // Reuse water_distance and water_xz computed earlier
+    // world_xz = water_xz (already computed at line 60)
 
-    // vignette
-    float vig = 1.0 - 0.35 * length(v_uv);
-    col *= vig;
+    // Distance from room bounds (positive = outside, negative = inside)
+    float dx = max(uRoomBounds.x - water_xz.x, water_xz.x - uRoomBounds.y);
+    float dz = max(uRoomBounds.z - water_xz.y, water_xz.y - uRoomBounds.w);
+    float dist_outside = max(dx, dz);  // 0 inside bounds, >0 outside
 
-    out_col = vec4(col, 1.0);
+    // Fog factor: 0 inside bounds + uFogStart, 1 at uFogEnd outside
+    float bounds_fog = smoothstep(uFogStart, uFogEnd, dist_outside);
+
+    // Also add vertical falloff: fog is stronger near water level (y=0)
+    // Camera at y~0.9, so ray.y negative = looking down at water
+    float vertical_fog = 1.0 - smoothstep(-0.5, 0.0, ray.y);
+    vertical_fog *= 0.35;  // max contribution
+
+    float total_fog = clamp(bounds_fog + vertical_fog, 0.0, 1.0);
+    color = mix(color, vec3(0.105, 0.145, 0.185), total_fog);
+
+    out_col = vec4(color, 1.0);
 }

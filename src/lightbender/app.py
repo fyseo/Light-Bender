@@ -310,6 +310,9 @@ class App:
         self.renderer.reticle = (0.0, 0.0)
         self.renderer.reticle_blocked = 0.0
         self.renderer.enable_lighting(self.room.bounds)
+        # Set per-room backdrop fog
+        b = self.room.backdrop
+        self.renderer.set_backdrop_fog(b.fog_start, b.fog_end, b.wall_fade)
         self._sync_lighting(force=True)
         self._build_room_scene()
         self.camera.snap_to(self._focus())
