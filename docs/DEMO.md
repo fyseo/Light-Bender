@@ -20,8 +20,9 @@ From the project root:
 
 Use a 1600×900 window if possible. If the window is not responsive or OpenGL
 initialisation fails, follow the crash checklist below.
-At the opening title card, press Enter to begin. In the PAUSED state, press
-Enter or P to resume.
+The game starts immediately in PLAYING with a short title overlay. Enter does
+not start the game; it resumes from PAUSED (P also pauses/resumes). The title
+overlay fades on its own.
 
 No backup recording is present: do not play a recording instead of the live
 demo. Existing PNG captures are still images, not a substitute for rehearsal.
@@ -65,6 +66,10 @@ Do not claim the acceptance check above is complete until it has been observed.
 Room positions, names, and sequence order come from `config.ROOM_SEQUENCE`.
 Specific solution moves and timings are [UNVERIFIED] until a live run records
 them.
+
+**Current build:** `ROOM_SEQUENCE` is Rooms 1–3 only. Rooms 4–5 are draft JSON
+outside the sequence; their beats below are future rehearsal notes, not verified
+progress.
 
 ### 0–10 seconds — Room 1: Awakening
 
