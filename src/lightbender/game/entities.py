@@ -126,6 +126,9 @@ class Lamp(Entity):
     base_range: float = 0.0
     shatter_left: float = 0.0  # > 0 means shatter animation running
     flicker_left: float = 0.0
+    sweep_deg: float = 0.0
+    sweep_speed: float = 0.0
+    _sweep_phase: float = field(default=0.0, init=False, repr=False)
 
     def cone(self) -> Cone:
         """Current floor cone; range 0 while dark, 0.5*base flicker, else base."""
@@ -141,9 +144,19 @@ class Lamp(Entity):
             rng = 0.5 * self.base_range
         elif dark:
             rng = 0.0
+        facing_x = float(src.dir.x)
+        facing_z = float(src.dir.z)
+        if self.sweep_deg > 0.0:
+            offset = math.radians(self.sweep_deg * 0.5) * math.sin(self._sweep_phase)
+            cos_a = math.cos(offset)
+            sin_a = math.sin(offset)
+            facing_x, facing_z = (
+                facing_x * cos_a - facing_z * sin_a,
+                facing_x * sin_a + facing_z * cos_a,
+            )
         return Cone(
             pos=(float(src.pos.x), float(src.pos.z)),
-            facing=(float(src.dir.x), float(src.dir.z)),
+            facing=(facing_x, facing_z),
             cone_deg=float(src.cone_deg),
             range=float(rng),
         )
@@ -155,10 +168,10 @@ class Lamp(Entity):
 
     def update(self, dt: float, world: WorldView) -> None:
         """Advance shatter timers; no-op when not shattered."""
-        if self.shatter_left <= 0.0 and self.flicker_left <= 0.0:
-            return
         self.shatter_left = max(0.0, self.shatter_left - dt)
         self.flicker_left = max(0.0, self.flicker_left - dt)
+        if self.sweep_deg > 0.0:
+            self._sweep_phase = (self._sweep_phase + dt * self.sweep_speed) % (2.0 * math.pi)
 
 
 @dataclass(slots=True)

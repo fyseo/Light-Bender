@@ -230,14 +230,26 @@ def make_chamfered_box(
     return Mesh(verts, idx, name=f"box_{width:g}x{height:g}x{depth:g}")
 
 
-def make_floor(size: float) -> Mesh:
+def make_floor(
+    size_x: float,
+    size_z: float | None = None,
+    center_x: float = 0.0,
+    center_z: float = 0.0,
+) -> Mesh:
     """Flat quad on y=0 with an up normal. The grid is drawn in the shader."""
-    half = size * 0.5
+    if size_z is None:
+        size_z = size_x
+    half_x = size_x * 0.5
+    half_z = size_z * 0.5
+    x0 = center_x - half_x
+    x1 = center_x + half_x
+    z0 = center_z - half_z
+    z1 = center_z + half_z
     verts = [
-        (-half, 0.0, -half, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
-        (-half, 0.0, half, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
-        (half, 0.0, half, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
-        (half, 0.0, -half, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
+        (x0, 0.0, z0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
+        (x0, 0.0, z1, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
+        (x1, 0.0, z1, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
+        (x1, 0.0, z0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
     ]
     return Mesh(verts, (0, 1, 2, 0, 2, 3), name="floor")
 

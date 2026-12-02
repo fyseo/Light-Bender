@@ -64,6 +64,8 @@ class World:
                     radius=0.0,
                     source=source,
                     base_range=spec.range,
+                    sweep_deg=spec.sweep_deg,
+                    sweep_speed=spec.sweep_speed,
                 )
             )
             next_id += 1
@@ -137,7 +139,14 @@ class World:
 
         return (
             tuple(
-                (lamp.id, round(lamp.pos.x, 3), round(lamp.pos.z, 3), lamp_state(lamp))
+                (
+                    lamp.id,
+                    round(lamp.pos.x, 3),
+                    round(lamp.pos.z, 3),
+                    lamp_state(lamp),
+                    tuple(round(value, 3) for value in lamp.cone().facing),
+                    round(lamp.cone().range, 3),
+                )
                 for lamp in self.lamps
             ),
             tuple(

@@ -1,0 +1,19 @@
+{
+  "name": "The Lever",
+  "hint": "Slide the violet lever across the chamber. The exit needs the block's whole shadow.",
+  "bounds": [-16.0, 16.0, -16.0, 16.0],
+  "spawn": [-4.0, 4.5],
+  "exit": {"x": 15.0, "z": -15.0, "radius": 1.2},
+  "walls": [
+    {"x": 0.0, "z": 15.75, "w": 32.0, "d": 0.5, "h": 1.2},
+    {"x": 0.0, "z": -15.75, "w": 32.0, "d": 0.5, "h": 1.2},
+    {"x": -15.75, "z": 0.0, "w": 0.5, "d": 31.0, "h": 1.2},
+    {"x": 15.75, "z": 0.0, "w": 0.5, "d": 31.0, "h": 1.2}
+  ],
+  "blocks": [
+    {"x": -5.0, "z": 4.0, "w": 0.8, "d": 0.8, "angle_deg": 0}
+  ],
+  "lamps": [
+    {"x": -15.0, "z": 15.0, "dir": [1.0, -1.0], "cone_deg": 100.0, "range": 44.0, "color": [1.0, 0.7, 0.36]}
+  ]
+}

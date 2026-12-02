@@ -35,7 +35,13 @@ ROOM_DIR = ROOT / "levels"
 # Play order for the Gate 4 sequence. The manager appends a room here in the
 # same commit that adds its JSON, so ordering is explicit and a missing file
 # fails loudly at load instead of silently skipping a room (RULES D.34).
-ROOM_SEQUENCE: tuple[str, ...] = ("room01.json",)
+# Rooms 4-5 remain draft files outside the sequence until their routes pass
+# tools/validate_level.py and live verification (Gate 4 is not yet passed).
+ROOM_SEQUENCE: tuple[str, ...] = (
+    "room01.json",
+    "room02.json",
+    "room03.json",
+)
 ROOM_CARD_SECONDS = 2.0
 
 # --- Player -----------------------------------------------------------------

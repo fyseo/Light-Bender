@@ -73,6 +73,19 @@ light.
 `room_casters` returns every wall footprint and every starting block footprint
 as CCW convex polygons in XZ.
 
+## Optional sweeping lamps
+
+Static lamps retain the existing fields. A lamp becomes sweeping by adding:
+
+| Field | Type | Units | Meaning |
+|---|---|---|---|
+| `sweep_deg` | float | degrees | Total angular sweep around `dir`; `0` means static |
+| `sweep_speed` | float | radians-like phase units/s | Required and positive when `sweep_deg > 0` |
+
+Sweeping lamps oscillate around their base direction. The cone direction and
+rendered floor truth use the same lamp state. No external art, downloaded
+textures, or compatibility OpenGL path is added for sweep visuals.
+
 ## Validation and limits
 
 `validate_room(data)` raises `LevelError` with the offending field and value for:
