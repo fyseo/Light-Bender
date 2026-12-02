@@ -478,6 +478,10 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   and a legibility/obstruction check against all five room layouts.
 - Ambient dust/mist particles.
 - Second-pass palette/contrast work after Gate 4 rooms exist.
+- **World backdrop — the drowned lighthouse:** deep-slate basin, distant drowned
+  fragments, suspended mist layers, cool rim light. Backdrop only: never feeds
+  `is_lit()`, exposure, collision, or the gameplay lightmap. Procedural geometry
+  only. Not scheduled; build after the room layouts are locked.
 
 ### Decision log
 
@@ -496,6 +500,35 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   card with a 2s lifetime, keeping Room 1's lamp unobscured; sequence completion
   uses a centered `SEQUENCE COMPLETE` card and `R TO RESTART FINAL ROOM` prompt.
   Copy/layout are functional placeholders for the later D6 story/legibility pass.
+
+---
+
+## 6e. Level design grammar (2026-12-02)
+
+The design unit is the **operation**, not the shadow object. The persistent
+record of the level-design thinking — why the old rooms felt thin, the operation
+vocabulary, beat budgets, room briefs, the guard proposal, and the engine
+constraints that shape puzzles — is `docs/DESIGN_JOURNAL.md`. Read it before
+designing or reviewing a room.
+
+Locked rules (mirrored here so they are not lost in a long document):
+
+1. **Drop "one shadow shape per room".** Rooms are sequenced operations.
+2. **Operations:** cover → join → aim → extinguish → cross → combine.
+3. **Beat budget:** tutorial rooms 2–3 beats; later rooms 4–5 beats.
+4. **After the tutorial, every room uses at least two operations.**
+5. **Room cards name the operation** ("Join the shadows"), not the verb.
+6. **A block in a beam is the core move.** Every puzzle is some arrangement of
+   putting a caster between a lamp and the floor the player needs.
+7. **Never make the caster and the crossing share a line** (the block would fill
+   the gap its own shadow has to open).
+8. **Guards stay parked** until Gate 5; the simplest version is a slow patrol
+   carrying a small cone, a shadow source rather than combat.
+
+Room 2 candidate **"The Seam"** (broken wall + angled beam + block shadow) is
+in progress under this grammar; see the journal for its probe evidence and open
+questions. Room 5 redesign, audio, HUD and lore stay deferred until the grammar
+is proven by the first rebuilt room.
 
 ---
 
@@ -694,3 +727,14 @@ entries.
   - The Room 4 NIM agent stopped without touching the repo; its scratch candidates are in `%TEMP%\opencode`.
 - **Validation:** `tools/validate_level.py levels/room04.json` → `PASS room04.json`; Rooms 2–3 still PASS; Room 5 still FAIL (expected, draft); six-phase Room 4 probe → 6/6 at 0.20 rad/s; `python -m unittest discover -s tests -v` → 9 passed; `main.py --selftest` → `SELFTEST_OK`; `git diff --check` clean.
 - **Next:** Rebuild Room 5 as a two-stage finale (validated Room 3-style shadow doorway, then a dash exit), replace the hardcoded Room 5 validator check with a real route replay, then run the five-room live pass. Blocked by Room 5 design/route validation.
+
+### Handoff - design record: grammar + world/character direction - 2026-12-02
+- **Status:** complete
+- **Result:** Wrote the missing design-thinking record so it survives outside chat: the operation grammar and beat budget, why the first four rooms felt thin, room briefs including the in-progress "The Seam", the drowned-lighthouse backdrop, the character-feel notes, the parked guard, and the engine constraints that shape puzzles.
+- **Files / git:** `docs/DESIGN_JOURNAL.md` (new), `PLAN.md` (§6d backdrop bullet, new §6e grammar summary, this entry); committed with this entry.
+- **Notes:**
+  - `PLAN.md` §6d remains the locked visual spec; the new journal holds reasoning and rejected alternatives. §6e points at it and mirrors the eight locked rules.
+  - The journal records open questions explicitly: chapter/room count, guard rules, audio (needs 10+ user answers), HUD/lore, lamp-sniping policy, and whether "The Seam" is Room 2 or Room 3.
+  - No code or level JSON changed in this commit. The Seam candidate is probe-verified only and is **not** validator-passed yet.
+- **Validation:** documentation-only change; `git diff --check` clean; no game tests run.
+- **Next:** Finish "The Seam" against `tools/validate_level.py` (real grab from a dark stand cell, dark route >5s, exposure replays at 100/60), then rewrite the Room 2 validator branch as a per-beat check.
