@@ -25,6 +25,23 @@
 | Setting | The Last Lighthouse |
 | Target | 60 fps @ 1600×900, dedicated laptop GPU |
 
+### Room and world visual progression
+
+- The rooms form a single drowned-lighthouse journey, not disconnected square
+  arenas. Their bounds may differ in width and depth, and their wall silhouette
+  may change shape, but each room is a self-contained tile of the same world.
+- The playable tile is bounded only by geometry and `bounds`; the surrounding
+  void is a drowned abyss. The current clear/foreground treatment is a
+  placeholder: later art work will add a low-contrast deep-slate basin, distant
+  drowned lighthouse fragments, suspended mist, and restrained cool rim light.
+- The void must never imply a playable floor or safe shadow. It stays below and
+  outside the floor truth, with no gameplay collision or `is_lit()` sampling.
+- `bounds` is the gameplay truth. Floor meshes may extend 1u beyond a room only
+  for visual continuity and must remain aligned to the room centre.
+- Room 2 teaches slide through lever/length; Room 3 teaches rotate and bolt;
+  Room 4 teaches dash against a moving beam; Room 5 combines all verbs in a final
+  shadow-doorway sequence.
+
 **One-sentence pitch:** *You are the last shadow of a drowned lighthouse. The beam is lethal, the dark is your body, and every room is a shadow you have to carve before you can walk through it.*
 
 **Room arc — one verb unlocked per room:**
@@ -115,7 +132,7 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 - [x] Contracts frozen at Gate 3
       → accepts: `docs/D3_INTERFACE.md` is frozen and included in the Gate 3 manager integration commit
       *2026-11-30 — entity, collision, verbs, state, and level interfaces reviewed; lamp shatter timing aligned to the implemented 4.0 s dark + 0.5 s flicker contract.*
-- [ ] D4 / D5 / D6 dispatched in parallel with explicit owned-file lists
+- [x] D4 / D5 / D6 dispatched in parallel with explicit owned-file lists
       → accepts: each agent prompt contains its ownership row from section 4 verbatim
 - [ ] Gate 4 / 5 verified after fan-out merges
       → accepts: full 5-room run completed twice without a crash or soft-lock
@@ -599,3 +616,65 @@ entries.
 - **Notes:** `config.ROOM_SEQUENCE` still lists only `room01.json`; do not integrate these drafts until their current contents and unresolved puzzle criteria are addressed. Both author subagents are stopped. Normal room entry starts at exposure 100 (`ExposureMeter()`); bleachout respawn is 60. All lamps are shatterable. Bounds do not stop walking; physical perimeter walls must close. `tools/validate_level.py` is absent; validate with `load_room()` and route checks. `captures/room02-spawn.png` and `captures/room02-block-target.png` are gitignored captures of the current 180° Room 2 layout.
 - **Validation:** Manager reloaded both current files: `LEVEL_OK The Lever walls=4 blocks=1 lamps=1`; `LEVEL_OK The Dial walls=6 blocks=1 lamps=1`; `JSON_WHITESPACE_OK files=2`. Room 2 manager path check: no-block `MIN_LIT_PATH ... lit=20.08u lit_s=3.72 simulated=BLEACH`; moved-block `(5,-5,0)` path `lit=0.00`, plus `DARK_PATH ... distance=20.30`. The author’s 60/100 real-meter searches found no sampled no-block walk/shatter path and the block solution worked, but the over-approximated 75° dash candidate remains unresolved; 180° retained. Room 3 manager path search confirms a no-bolt alternate at 100 (`MIN_LIT_PATH ... total=36.61 lit=3.79 simulated=left=100.0`); the last scratch bolt-required layout was not saved because dragging the block bleached from both starts. `git diff --check -- PLAN.md` → clean.
 - **Next:** Next CLI should review the current untracked drafts. Resolve whether the 75° Room 2 dash candidate is a legal gameplay path; if not, retain 180° only with an explicit art-direction decision. Room 3 needs a saved, validated block-drag + bolt route, and the no-bolt bypass should be removed or explicitly accepted against D4's criterion. Only then add Room 2/3 to `ROOM_SEQUENCE`. Blocked by these design/validation decisions.
+
+### Handoff — D4 Room 2/3 current-step continuation — 2026-12-01
+- **Status:** paused
+- **Result:** Continued the paused D4 Room 2/3 design step without leaving the level-content gate. Room 2 retains a 180° lamp and a single movable 0.8 u block; direct movement has no dark exit path, while moving the block to `(5,-5)` creates a grid dark route. Room 3 now starts unsolved with a 75°-eligible 4.5 u prism at `(-3,-5)`, a central vertical-wall gate, and a shatterable lamp. Live-lamp grid routing has no dark exit path; after lamp shattering, a dark route exists. Both JSON files load successfully and `ROOM_SEQUENCE` contains Room 1, Room 2, and Room 3.
+- **Files / git:** `levels/room02.json` and `levels/room03.json` remain untracked; `src/lightbender/config.py` is modified with the Room 2/3 sequence. `PLAN.md` records this handoff. No commits were created.
+- **Notes:** This is a route-mechanics checkpoint, not a completed Room 2/3 acceptance pass. The 75° Room 3 solution is represented by the unsolved block at `(-3,-5, angle 0)` and a candidate solved position at `(-5,-5, angle 75)` in the final validation script. No final bolt timing, no-bolt bypass, wall-funnel movement, exposure 60/100 live run, or two-playtester check has been completed. Room 3's wall layout was corrected after validation found perimeter overlap.
+- **Validation:** `PYTHONPATH=src .venv/Scripts/python.exe -c "load_room(...)"` loaded both Room 2 and Room 3. `level.py` → `LEVEL_TEST_OK errors=6 direct_died=1 solved_left=100.0 solved_lit=0.0% cone_left=43.8%`. Grid checks: Room 2 no move `dark_path=False`; moved block `(5,-5)` `dark_path=True`; Room 3 initial live `dark_path=False`; initial shatter `dark_path=True`; Room 3 `(75° at -5,-5)` live `dark_path=False`, shatter `dark_path=True`; `git diff --check` clean.
+- **Next:** Complete Room 3 with a real live bolt-flight and exposure crossing simulation, including a 60/100-exposure run and a documented timing window. Then run Room 2/3 player-route checks and add any accepted puzzle fixes before committing the D4 files and sequence.
+- **Blocked by:** A live bolt/crossing acceptance run and final no-bolt/puzzle decision; not blocked by missing code or dependencies.
+
+### Handoff — D4 full mechanic progression + world visual brief — 2026-12-01
+- **Status:** paused
+- **Result:** Added the repository-level world visual brief and full Room 1–5 progression. Room 2 is a longer lever/slide layout, Room 3 combines rotate and bolt, Room 4 introduces a moving spotlight and dash island route, and Room 5 combines blocks, both bolt/shatter and dash mechanics. Added non-square room support to the floor mesh and optional sweeping-lamp fields to the frozen level contract adaptation.
+- **Files / git:** `PLAN.md`, `docs/LEVEL_FORMAT.md`, `src/lightbender/config.py`, `src/lightbender/app.py`, `src/lightbender/engine/mesh.py`, `src/lightbender/game/{level,entities,world}.py`, and untracked `levels/room02.json` through `levels/room05.json`. No commits were created.
+- **Notes:**
+  - Room dimensions now vary: Room 1 24×24, Room 2 32×32, Room 3 32×24, Room 4 36×28, Room 5 40×32.
+  - The drowned-lighthouse void is documented as a future visual system: deep-slate basin, distant drowned fragments, suspended mist, and cool rim light. It remains outside gameplay truth.
+  - Sweeping lamps use `sweep_deg`/`sweep_speed` JSON fields and dirty-signature cone direction rebuilds.
+  - Wall overlap audit found and fixed the Room 3 overlap. All five room JSON files load and have closed perimeters in the loader audit.
+  - The room puzzle acceptance remains incomplete: real 60/100 exposure routes, practical bolt line-of-sight, 3-second Room 3 timing, Room 4 dash timing, Room 5 soft-lock checks, and a 1-minute successful-player route per room still need live verification.
+- **Validation:** `ROOMS_OK count=5 names=Awakening,The Lever,The Dial,The Sweep,The Gate`; compileall passes; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2623 edge_coverage=1.30% lit=54.1% black=45.9% ms_per_frame=5.08 size=1600x900`; level/exposure/collision/verbs/shadow/entity self-tests all pass; `git diff --check` clean.
+- **Next:** Perform a live 60/100 exposure run and save a confirmed solution for each room, then test no-bolt/no-dash bypasses and commit only after every route passes. Blocked by live gameplay verification and final puzzle tuning.
+
+### Handoff — D4 pre-commit playability audit — 2026-12-01
+- **Status:** paused
+- **Result:** Reviewed the full uncommitted Room 2–5 and sweep/floor work before the requested commit/push. Rendering smoke and module tests pass, but the new rooms do not meet the D4 playability/mechanic acceptance and were not committed or pushed.
+- **Files / git:** Existing uncommitted changes retained across `PLAN.md`, `docs/LEVEL_FORMAT.md`, `src/lightbender/{app,config,engine/mesh,game/entities,game/level,game/world}.py`, and untracked `levels/room02.json`–`room05.json`. No files were staged; no commit/push.
+- **Notes:**
+  - Room 2 spawn `(-15,15)` overlaps its starting block at `(-14,14)` with player radius 0.35. The advertised `(5,-5)` block target does not create a collision-aware dark path in the current revised layout.
+  - Room 3 has two movable blocks although the plan specifies one prism. At initial sweep angle, collision-aware routing found no live-lamp dark route; after removing the lamp, a 33.8u path exists, so rotation is not established as necessary and a bolt-at-spawn bypass remains plausible.
+  - Room 4 has no collision-aware route to the exit at tested sweep times 0s and 3s; its current barriers/islands do not implement a verified dash crossing.
+  - Room 5 has no collision-aware route with its lamps live; a 46.6u route appears only when both lamps are removed from the lighting model. Its final doorway mechanic is unverified.
+  - The simulation used a 1u grid and current `World.is_lit_at()` plus player-radius collision checks; this is a useful failure signal, not a substitute for live playtesting. Room 2–5 do load; static wall-overlap checks pass.
+  - Do not mark the D4 room or Gate 4 checkboxes complete based on the renderer smoke test.
+- **Validation:** Room loader: all five names load. `LEVEL_TEST_OK`, `ENTITY_TEST_OK`, `EXPOSURE_TEST_OK`, `COLLISION_TEST_OK`, `VERBS_TEST_OK`, `SHADOW_TEST_OK`; `main.py --selftest` passes at 5.08 ms/frame on Room 1. Room 4 app selftest passes at 5.77 ms/frame. Collision-aware 1u route audit failed Room 2 (starting block collision and no path at `(5,-5)`), Room 3 live, Room 4 at 0s/3s, and Room 5 live; Room 3 all-lamps-off and Room 5 all-lamps-off routes exist. `git diff --check` clean.
+- **Next:** Redesign and verify each room's actual movement, exposure, bolt, and dash solution (including bypass tests and spawn-clearance) before the D4 content commit. Blocked by level puzzle failures; requested commit/push intentionally withheld.
+
+### Handoff — D0/Gate-4 implementation signoff — 2026-12-01
+- Status: paused
+- Result: Stopped the D4, D5, and D7 follow-ups at the user's request; integrated the current audio, HUD/story, input, and QA work. Gate 4 is **not passed** because Room 3's revised validator was not rerun, Room 4 timing is unverified, Room 5 has no validated solution, and no full live run occurred.
+- Files / git: Uncommitted and unstaged work remains across `PLAN.md`, `README.md`, `main.py`, `docs/LEVEL_FORMAT.md`, `docs/DEMO.md`, `levels/room02.json`–`room05.json`, `src/lightbender/{app,config,engine/audio,engine/mesh,game/{entities,hud,level,world}}.py`, `assets/audio/*.wav`, `content/lore.md`, `tests/test_demo_qa.py`, `tools/{debug_overlay,gen_audio,validate_level}.py`. No commit or push.
+- Notes:
+  - All launched subagents are idle/stopped. D4's last report: Room 2's earlier `(-5, 5)` route passed at exposures 100 and 60, and its tested walk/dash and spawn-shot bypasses failed, but the latest validator edits were not rerun. Room 3's earlier rotate-then-bolt route showed a 4-second dark window but had a possible dash bypass; its changed validator was not rerun. Room 4 timing remains unverified; Room 5 remains blocked.
+  - D0 wired global `P`/`Enter`, `R`, `N`, `G`, `F5`, and `M`; audio cues, mute, ambient ducking, and shutdown; and D6's HUD frame into the app. `Audio.start_ambient()` starts both generated ambient and music loops. These runtime paths have only render/headless checks, not interactive play verification.
+  - `docs/DEMO.md` includes an inconsistency: its setup says Enter begins the game, while the app starts gameplay immediately and Enter only dismisses the title card (or resumes pause). Correct this before rehearsal.
+  - No live 1-minute-per-room playtest, five-minute profile, two independent playtests, or backup recording was performed. A second interactive app launch was blocked by the computer-use safety policy; no alternate launch path was used.
+  - Do not mark the Gate 4 checklist accepted, commit, or push until room routes and a full five-room run are verified.
+- Validation: `python main.py --selftest` → `SELFTEST_OK frames=360 ... ms_per_frame=4.91 size=1600x900`; `python -m unittest discover -s tests -v` → 9 passed; `python -m lightbender.engine.audio --selftest` → 20 voices, 0.187 ms, duck ratio 0.501, mute silent; `python tools/gen_audio.py --selftest` → 10 cues, 2 loops, 465,808 bytes, ambient/music seam checks passed; `python -m lightbender.game.hud` → `HUD_TEST_OK`; `compileall` passed. No final interactive route validation.
+- Next: Resume with the D4 route validator and Room 3–5 fixes, then resolve the demo-card wording and perform live five-room verification; blocked by unverified room mechanics and interactive playtesting.
+
+### Handoff — Gate 4 salvage: freeze provisional systems, promote Rooms 1–3 — 2026-12-02
+- **Status:** paused
+- **Result:** Recovered the interrupted Gate 4 work and made the build runnable again. Rooms 2–3 pass the current D4 validator and are promoted; Rooms 4–5 are committed as drafts but removed from `ROOM_SEQUENCE` so the game cannot soft-lock. Audio, HUD and lore are frozen as provisional first-pass placeholders with no design acceptance.
+- **Files / git:** `config.py` sequence now Rooms 1–3; the QA test checks the active sequence plus draft files; README status corrected. Commits: `d0071a7` D4 rooms 2–3 + validator/sweep, `231c921` D4 draft rooms 4–5, `560f496` D5 provisional audio, `2c45455` D6 provisional HUD/lore, `be69a14` D0 app/main/README wiring, `94e241a` D7 demo/QA. Safety snapshot `refs/salvage/gate4` = `3c6af2d`. No push.
+- **Notes:**
+  - **Audio/HUD/lore are provisional only.** Do not iterate on them or treat them as approved. Real audio work is gated on at least 10 design questions answered by the user; HUD/lore need a separate design discussion.
+  - **No Copilot API subagents.** Use the configured NVIDIA NIM / Groq providers, routed per task; the manager validates all claims (user instruction 2026-12-02).
+  - Rooms 4–5 remain drafts outside the sequence. Room 4's 60.7u dash route bleaches at sweep t=0/3s; Room 5 has no validated combined route (both-lamps-off route 8.81s vs a 4s window).
+  - Room 3's validator PASS is route-specific: there is no live-lamp dark route from the firing spot and the dash candidate dies after three dashes, but the 4s window is not the binding constraint (the post-shot route is dark past relight).
+  - Room 2's hint says "across the chamber" while the validated solve nudges the block `(-5,4)` → `(-5,5)`; revisit copy/layout in the level pass.
+- **Validation:** `tools/validate_level.py levels/room02.json levels/room03.json` → both PASS; full validator → Rooms 4–5 FAIL (expected); `python -m unittest discover -s tests -v` → 9 passed; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2626 edge_coverage=1.32% lit=54.1% black=45.9% ms_per_frame=9.25 size=1600x900`; `git diff --check` clean.
+- **Next:** Room 4 sweep/dash redesign, then Room 5 finale, then the live five-room acceptance. Audio and HUD wait for their design passes.
