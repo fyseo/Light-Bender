@@ -40,8 +40,6 @@ ROOM_DIR = ROOT / "levels"
 ROOM_SEQUENCE: tuple[str, ...] = (
     "room01.json",
     "room02.json",
-    "room03.json",
-    "room04.json",
 )
 ROOM_CARD_SECONDS = 2.0
 

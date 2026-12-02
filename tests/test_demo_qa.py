@@ -65,8 +65,8 @@ class RepositoryQATests(unittest.TestCase):
         config_text = (ROOT / "src" / "lightbender" / "config.py").read_text(
             encoding="utf-8"
         )
-        active = ("room01.json", "room02.json", "room03.json", "room04.json")
-        drafts = ("room05.json",)
+        active = ("room01.json", "room02.json")
+        drafts = ("room03.json", "room04.json", "room05.json")
         for name in active:
             self.assertIn(name, config_text)
         for name in active + drafts:
