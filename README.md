@@ -36,10 +36,10 @@ python main.py
 
 ## Status
 
-**Gate 4 in progress — Rooms 1–3 playable.** Rooms 1–3 are in the active
-sequence. Rooms 4–5 exist as draft JSON but are deliberately outside the
-sequence until their routes are validated and live-tested. Audio, HUD and lore
-in this build are provisional first-pass placeholders, not final design.
+**Gate 4 in progress — Rooms 1–4 playable.** Rooms 1–4 are in the active
+sequence. Room 5 exists as draft JSON but is deliberately outside the sequence
+until its combined route is validated and live-tested. Audio, HUD and lore in
+this build are provisional first-pass placeholders, not final design.
 Room 1, “Awakening,” is playable from spawn to exit. Slide the block to extend its shadow across the lethal beam; the direct route bleaches out before the exit. All five verbs are wired: move, aim, bolt, grab/slide, and dash (15° wheel rotation is a grab modifier). Planar 2D shadow volumes are rendered per lamp into a 1024² world-XZ lightmap; the same polygons drive the CPU `is_lit()` test and exposure meter. `F2` shows the cone rays and shadow quads.
 
 ```powershell

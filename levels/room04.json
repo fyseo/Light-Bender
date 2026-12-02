@@ -15,6 +15,6 @@
   ],
   "blocks": [],
   "lamps": [
-    {"x": 0.0, "z": -13.0, "dir": [0.0, 1.0], "cone_deg": 78.0, "range": 30.0, "color": [1.0, 0.7, 0.36], "sweep_deg": 70.0, "sweep_speed": 0.62}
+    {"x": 0.0, "z": -13.0, "dir": [0.0, 1.0], "cone_deg": 78.0, "range": 30.0, "color": [1.0, 0.7, 0.36], "sweep_deg": 70.0, "sweep_speed": 0.20}
   ]
 }

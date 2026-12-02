@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import heapq
 import io
 import math
 import sys
-from collections import deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +34,10 @@ from lightbender.game.world import World  # noqa: E402
 STEP = 0.5
 PLAYER_RADIUS = config.PLAYER_RADIUS
 FRAME = 1.0 / 60.0
+# Prefer walking routes. A dash edge is useful only when it actually shortens
+# the path; without this cost the search happily chains 13 "free" dashes along
+# a wall and reports a route the real exposure meter cannot survive.
+DASH_ROUTE_PENALTY = 40.0
 
 
 def _grid(room) -> list[tuple[float, float]]:
@@ -66,7 +70,13 @@ def _edge_clear(
 
 
 def _route(world: World, start, goal, *, dash: bool = False):
-    """Find a collision-aware dark route; optional dash edges use live verb checks."""
+    """Find a collision-aware dark route; optional dash edges use live verb checks.
+
+    Dijkstra rather than BFS: a dash edge carries ``DASH_ROUTE_PENALTY`` so the
+    search first tries walking routes, then the fewest useful dashes. The old
+    BFS treated every 4.5u hop as free and returned long dash chains that the
+    exposure meter rejected on replay.
+    """
     nodes = set(_grid(world.room))
     start = tuple(round(v / STEP) * STEP for v in start)
     goal = tuple(round(v / STEP) * STEP for v in goal)
@@ -75,36 +85,46 @@ def _route(world: World, start, goal, *, dash: bool = False):
     points = {p for p in nodes if _clear(world, p) and not world.is_lit_at(*p)}
     if start not in points or goal not in points:
         return None
-    queue = deque([start])
-    previous = {start: None}
+
     steps = [(STEP, 0), (-STEP, 0), (0, STEP), (0, -STEP),
              (STEP, STEP), (STEP, -STEP), (-STEP, STEP), (-STEP, -STEP)]
+    dash_steps = ((4.5, 0), (-4.5, 0), (0, 4.5), (0, -4.5))
+    best = {start: 0.0}
+    previous = {start: None}
+    queue = [(0.0, start)]
     while queue:
-        here = queue.popleft()
+        cost, here = heapq.heappop(queue)
+        if cost > best.get(here, math.inf) + 1e-12:
+            continue
         if here == goal:
             break
-        candidates = [(here[0] + dx, here[1] + dz) for dx, dz in steps]
+        candidates = [((here[0] + dx, here[1] + dz), dx, dz, False)
+                      for dx, dz in steps]
         if dash:
-            for dx, dz in ((4.5, 0), (-4.5, 0), (0, 4.5), (0, -4.5)):
-                candidates.append((here[0] + dx, here[1] + dz))
-        for nxt in candidates:
-            if nxt not in points or nxt in previous:
+            candidates += [((here[0] + dx, here[1] + dz), dx, dz, True)
+                           for dx, dz in dash_steps]
+        for nxt, dx, dz, is_dash in candidates:
+            if nxt not in points:
                 continue
-            length = math.hypot(nxt[0] - here[0], nxt[1] - here[1])
-            if length > 0.8 and not dash:
-                continue
+            length = math.hypot(dx, dz)
             if not _edge_clear(world, here, nxt):
                 continue
-            if length > 0.8:
+            if is_dash:
                 player = world.player
                 player.pos.x, player.pos.z = here
+                player.dash_left = 0.0
                 player.dash_cooldown = 0.0
                 player.meter.value = config.EXPOSURE_MAX
-                if not try_dash(world, (nxt[0] - here[0], nxt[1] - here[1])):
+                if not try_dash(world, (dx, dz)):
                     continue
+                player.dash_left = 0.0
                 player.dash_cooldown = 0.0
-            previous[nxt] = here
-            queue.append(nxt)
+            edge_cost = length + (DASH_ROUTE_PENALTY if is_dash else 0.0)
+            new_cost = cost + edge_cost
+            if new_cost + 1e-12 < best.get(nxt, math.inf):
+                best[nxt] = new_cost
+                previous[nxt] = here
+                heapq.heappush(queue, (new_cost, nxt))
     if goal not in previous:
         return None
     path = []

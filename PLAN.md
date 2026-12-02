@@ -295,8 +295,10 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
       → accepts: bolt timing window is at least 3s wide
 - [ ] Room 4 The Sweep: sweeping spotlight + three shadow islands + dash
       → accepts: money shot #2 is reproducible three times in a row
+      *Validator PASS 2026-12-02 at sweep t=0/3s (2 dashes, 0 lit path cells); live money-shot rehearsal still pending. Promoted to `ROOM_SEQUENCE`.*
 - [ ] Room 5 The Gate: all verbs, shadow doorway finale
       → accepts: money shot #3 lands and the ending card appears
+      *Draft only, outside `ROOM_SEQUENCE`. The 2026-12-02 agent route was rejected: the first slide is clamped, Block 1 is outside grab range, and the claimed dash starts inside the gate wall.*
 - [ ] Solvability sanity check per room (a dark path exists from spawn to exit)
       → accepts: a grid flood-fill over dark tiles finds a path in every room
       *QA note (2026-12-01): room entry creates a fresh `ExposureMeter()` at 100; bleachout respawn is 60. Test routes from both values, including walk, dash, bolt/shatter, and dark waits long enough to trigger regen. Every current lamp is bolt-shatterable; validate practical bypasses, not only direct routes or JSON syntax.*
@@ -678,3 +680,17 @@ entries.
   - Room 2's hint says "across the chamber" while the validated solve nudges the block `(-5,4)` → `(-5,5)`; revisit copy/layout in the level pass.
 - **Validation:** `tools/validate_level.py levels/room02.json levels/room03.json` → both PASS; full validator → Rooms 4–5 FAIL (expected); `python -m unittest discover -s tests -v` → 9 passed; `main.py --selftest` → `SELFTEST_OK frames=120 scene_mean=0.2626 edge_coverage=1.32% lit=54.1% black=45.9% ms_per_frame=9.25 size=1600x900`; `git diff --check` clean.
 - **Next:** Room 4 sweep/dash redesign, then Room 5 finale, then the live five-room acceptance. Audio and HUD wait for their design passes.
+
+### Handoff — D4 Room 4 promotion + Room 5 rejection — 2026-12-02
+- **Status:** paused
+- **Result:** Fixed the validator’s free-dash routing bug, used it to validate Room 4, slowed the sweep to a readable speed, and promoted Room 4 into `ROOM_SEQUENCE`. Room 5 was **not** accepted: the NIM agent’s claimed route fails the real engine at its first slide and cannot grab its second prism.
+- **Files / git:** `tools/validate_level.py` (Dijkstra route search with a 40-point dash penalty), `levels/room04.json` (`sweep_speed` 0.62 → 0.20), `src/lightbender/config.py` (sequence 1–4), `tests/test_demo_qa.py`, `README.md`, `docs/DEMO.md`, `PLAN.md`; committed with this entry. No push.
+- **Notes:**
+  - The old BFS treated every 4.5u dash as free and returned 13-dash wall highways. The new search prefers walking, then the fewest useful dashes; `_replay_path` remains the exposure truth.
+  - Room 4 now passes at sweep t=0.0s and t=3.0s: 43.8u, 2 dashes, 7.43s, 0 lit path cells, replay at exposure 60 ends at 100 (fully dark regen). A six-phase probe (0/1.5/3/4.5/6/7.5s) also passes at 0.20 rad/s; 0.22 starts failing at 7.5s.
+  - Room 4’s live money-shot rehearsal and the two-playtester Room 2/3 checks remain open; the D4 checkboxes are intentionally still unchecked.
+  - **Room 5 agent route rejected.** Evidence: at player `(-14,-7.5)` aiming `(-14,-4)`, the slide clamps to the block’s current cell; Block 1 is 3.81u from `(11,2)` and 2.0u from `(9.5,0.5)` against a 1.6u grab range; the claimed dash at `(13,14)` starts inside the gate wall and `try_dash` returns False. `levels/room05.json` is still the agent’s unverified draft and is outside the sequence.
+  - Room 5’s validator check is still a hardcoded failure, not a route test. Do not treat a Room 5 PASS as possible until that check is replaced with a real combined-route replay.
+  - The Room 4 NIM agent stopped without touching the repo; its scratch candidates are in `%TEMP%\opencode`.
+- **Validation:** `tools/validate_level.py levels/room04.json` → `PASS room04.json`; Rooms 2–3 still PASS; Room 5 still FAIL (expected, draft); six-phase Room 4 probe → 6/6 at 0.20 rad/s; `python -m unittest discover -s tests -v` → 9 passed; `main.py --selftest` → `SELFTEST_OK`; `git diff --check` clean.
+- **Next:** Rebuild Room 5 as a two-stage finale (validated Room 3-style shadow doorway, then a dash exit), replace the hardcoded Room 5 validator check with a real route replay, then run the five-room live pass. Blocked by Room 5 design/route validation.

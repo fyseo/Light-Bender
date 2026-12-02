@@ -67,9 +67,8 @@ Room positions, names, and sequence order come from `config.ROOM_SEQUENCE`.
 Specific solution moves and timings are [UNVERIFIED] until a live run records
 them.
 
-**Current build:** `ROOM_SEQUENCE` is Rooms 1–3 only. Rooms 4–5 are draft JSON
-outside the sequence; their beats below are future rehearsal notes, not verified
-progress.
+**Current build:** `ROOM_SEQUENCE` is Rooms 1–4. Room 5 is draft JSON outside
+the sequence; its beat below is a future rehearsal note, not verified progress.
 
 ### 0–10 seconds — Room 1: Awakening
 
