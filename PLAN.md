@@ -757,3 +757,11 @@ entries.
   - Not live-playtested. The main feel risk is the 37u / 6.9s walk; shorten the spawn-to-plank leg first if it reads as a chore.
 - **Validation:** `tools/validate_level.py levels/room02.json levels/room03.json levels/room04.json` -> all PASS (Room 2: no-move/dash route none, no bolt bypass, seam 37.0u 6.85s, replays 100/60 true with 0 lit cells); `python -m unittest discover -s tests -v` -> 9 passed; `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=5.28`; `compileall -q src/lightbender` clean; `git diff --check` clean.
 - **Next:** Live-playtest The Seam for feel and walk length, then settle the guard question (Topic 3); blocked by nothing.
+
+### Handoff - D2 backdrop depth fix - 2026-12-02
+- **Status:** complete
+- **Result:** Fixed the cold-slate backdrop covering the whole game. The fullscreen backdrop quad wrote NDC depth 0.5 while being drawn first with depth writes enabled, so it occluded every room fragment behind that depth; the player saw only the backdrop image. The quad now sits at the far plane and the pass disables depth test/write, so geometry always draws over it.
+- **Files / git:** `shaders/core/backdrop.vert`, `src/lightbender/render/renderer.py`, `PLAN.md`; committed with this entry.
+- **Notes:** The backdrop is now a background layer, not a skybox competing with room depth. It is drawn first with `GL_DEPTH_TEST` off and `glDepthMask(false)`, then both are restored before room geometry. `edge_coverage` is the regression signal: it fell to `0.00%` when the bug shipped and returns to `1.22-1.32%` with the fix. Room 1 content and spawn were left untouched in this commit.
+- **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2714 edge_coverage=1.32%`; `tools/validate_level.py levels/room01.json levels/room02.json` -> both PASS; `python -m unittest discover -s tests -v` -> 9 passed; `git diff --check` clean.
+- **Next:** Same as before: live-playtest The Seam, then the guard question; blocked by nothing.

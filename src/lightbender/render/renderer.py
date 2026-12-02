@@ -155,7 +155,11 @@ class Renderer:
         GL.glCullFace(GL.GL_BACK)
         GL.glFrontFace(GL.GL_CCW)
 
-        # --- backdrop (rendered at infinite depth, behind everything) ---
+        # --- backdrop (fills the background; never writes depth) ---
+        # Drawn first with depth test/write off so it cannot occlude room
+        # geometry. It is a background layer, not a skybox behind the far plane.
+        GL.glDisable(GL.GL_DEPTH_TEST)
+        GL.glDepthMask(GL.GL_FALSE)
         shader = self.sh_backdrop
         shader.use()
         shader.set_float("u_time", time)
@@ -164,6 +168,8 @@ class Renderer:
         shader.set_mat4("uProj", projection)
         shader.set_vec3("uCameraPos", eye)
         self.quad.draw()
+        GL.glDepthMask(GL.GL_TRUE)
+        GL.glEnable(GL.GL_DEPTH_TEST)
 
         # --- room geometry ---
         shader = self.sh_geometry
