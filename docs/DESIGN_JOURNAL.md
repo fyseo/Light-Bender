@@ -301,6 +301,33 @@ Low walls (1.2 u) let the basin/ruins show through the open view. Time uniform
 is driven by `App.time` (fixed 1/60 steps). `F2`/`F3` unchanged — backdrop is
 pure cosmetic.
 
+**Fog model (2026-12-03, signed off):** the backdrop is a near-black abyss
+with world-anchored radial fog. Each view ray is projected onto the `y=0`
+ground plane for fog *density*: fog starts at `fog_start` (fraction of the room
+half-extent) and becomes opaque `fog_end` units past the bounds, so the room
+centre cannot see the far basin and fog thickens outward. The wisp *texture* is
+sampled on a fixed-height mist layer (`y=3`) instead, so it has true world
+parallax: the pattern slides with the world as you walk instead of riding the
+camera. The fog itself is five rotated, domain-warped value-noise octaves biased
+toward the higher frequencies, so it reads as fine drifting grain rather than a
+flat sheet or large value-noise cells; wisp strength grows with radial distance.
+Under it sits a world-anchored near-black water plane (ray/plane intersection,
+ripple textured in world XZ) that the fog melts into at the horizon. The old
+screen-space "ruins" rectangles were deleted: they were `v_uv`-based,
+camera-locked, and read as random props rather than distant architecture.
+Distant silhouettes, if wanted later, must be world-space.
+
+**Dark-gradient banding (2026-12-03):** the final composite is so dark that an
+8-bit framebuffer exposes only ~24 levels across the whole backdrop, turning the
+smooth radial falloff into large contour plates that look like fake geometry.
+The composite now adds sub-LSB interleaved-gradient-noise dither, masked by
+luminance so an exactly-black shadowed floor pixel stays exactly 0 (RULES B.17).
+Visual review must use the post-composite back buffer, not the HDR preview:
+`tools/capture_frame.py` reads the pre-composite target and is brighter than the
+live image. `tools/verify_fog_world_anchor.py` moves the player 1u (the camera
+follows 1:1) and phase-correlates two backdrop-only captures; a ~95 px shift is
+the world-anchoring signature.
+
 **Future per-chapter shifts:** the journal notes we may swap palettes for an
 epilogue or late chapter (petrol teal, warm dusk, near-mono), but cold slate is
 the baseline for the main journey.
@@ -332,3 +359,12 @@ full live visual playtest remains open.
 - **2026-12-02** — First backdrop pass refined to a camera-relative far-plane
   quad with a world-Y=0 basin horizon. Selected suspended mist layers and
   mirror-black water after variant captures; live visual room review remains.
+- **2026-12-03** — Live review rejected the bright backdrop and the screen-space
+  "ruins" rectangles. Reworked the shader to a near-black abyss with
+  world-anchored radial fog (starts just inside the perimeter, thickens past the
+  bounds) built from five rotated, domain-warped noise octaves on a fixed-height
+  mist layer, and added a world-anchored near-black water plane under it.
+  `fog_start` redefined as a 0..1 fraction of the room half-extent; `fog_end`
+  remains units beyond the bounds. Added composite dithering after discovering
+  the dark gradient banded into fake-looking plates at 8 bits. The world-anchor
+  test (1 u camera move) now measures ~96 px of fog shift, confidence 0.998.

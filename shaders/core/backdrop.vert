@@ -1,15 +1,12 @@
 #version 330 core
 in vec2 in_pos;
-out vec2 v_uv;
-out vec3 v_world_ray;
+out vec3 v_world_pos;
 
 uniform mat4 uView;
 uniform mat4 uProj;
 uniform vec3 uCameraPos;
 
 void main() {
-    v_uv = in_pos * 0.5 + 0.5;
-
     mat3 camera_to_world = transpose(mat3(uView));
     vec3 right = camera_to_world * vec3(1.0, 0.0, 0.0);
     vec3 up = camera_to_world * vec3(0.0, 1.0, 0.0);
@@ -19,6 +16,9 @@ void main() {
         + right * in_pos.x * depth / uProj[0][0]
         + up * in_pos.y * depth / uProj[1][1];
 
-    v_world_ray = normalize(world_pos - uCameraPos);
+    // Pass the unnormalised world position: normalising per vertex makes the
+    // two quad triangles interpolate different direction fields and leaves a
+    // visible diagonal seam. The fragment shader normalises per pixel instead.
+    v_world_pos = world_pos;
     gl_Position = uProj * uView * vec4(world_pos, 1.0);
 }

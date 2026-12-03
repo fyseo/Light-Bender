@@ -87,6 +87,28 @@ Sweeping lamps oscillate around their base direction. The cone direction and
 rendered floor truth use the same lamp state. No external art, downloaded
 textures, or compatibility OpenGL path is added for sweep visuals.
 
+## Optional backdrop
+
+An optional `backdrop` object tunes the drowned-basin atmosphere per room. It is
+**cosmetic only**: it never affects `is_lit()`, exposure, or collision.
+
+| Field | Type | Units | Meaning |
+|---|---|---|---|
+| `fog_start` | float | fraction `0..1` | Fraction of the room half-extent inside the bounds where fog begins. `0` starts at the perimeter, `1` at the room centre. Default `0.35`. |
+| `fog_end` | float | world units | Distance **beyond** the bounds where fog becomes fully opaque. Default `5.0`. |
+| `wall_fade` | float | world units | Height at the wall top (`0..1.2`) over which vertical wall faces fade into the basin void; `0` disables the fade. Default `0.0`. |
+
+Fog is anchored to the level, not the camera: density uses each view ray's
+projection onto the world ground plane, so the room centre cannot see the far
+basin and the fog gets thicker the further out you look. The wisp texture is
+sampled on a fixed-height mist layer, so its grain slides with the world as the
+player walks rather than sticking to the screen. Walled rooms can fade their
+walls into the mist; boundary-light rooms can leave `wall_fade` at `0`.
+
+```json
+"backdrop": {"fog_start": 0.25, "fog_end": 6.0, "wall_fade": 0.8}
+```
+
 ## Validation and limits
 
 `validate_room(data)` raises `LevelError` with the offending field and value for:
@@ -118,6 +140,7 @@ an out-of-range `color`, or an `angle_deg` that is not a multiple of 15.
   ],
   "lamps": [
     {"x": -11.0, "z": -11.0, "dir": [1.0, 1.0], "cone_deg": 60.0, "range": 30.0, "color": [1.0, 0.7, 0.36]}
-  ]
+  ],
+  "backdrop": {"fog_start": 0.35, "fog_end": 5.0, "wall_fade": 0.0}
 }
 ```

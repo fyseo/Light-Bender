@@ -30,6 +30,13 @@ float box_mask(vec2 p, vec2 lo, vec2 hi) {
     return s.x * s.y;
 }
 
+// Interleaved gradient noise (Jimenez). Used only for dithering: the backdrop
+// is so dark that an 8-bit framebuffer leaves the smooth fog/water gradient as
+// a handful of flat plates with visible contour edges.
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
 void main() {
     vec3 c = texture(uColor, vUV).rgb;
     float edge = texture(uEdge, vUV).r;
@@ -45,6 +52,14 @@ void main() {
 
     vec2 uv = vUV - 0.5;
     c *= 1.0 - dot(uv, uv) * uVignette;
+
+    // Dither the tonemapped result by less than one 8-bit step. Masked by
+    // luminance so an exactly-black shadowed floor pixel stays at exactly 0
+    // (the pure-black contract, RULES B.17). Without this the near-black basin
+    // shows quantisation contour plates that read as fake geometry.
+    float dither_lum = max(c.r, max(c.g, c.b));
+    float dither_mask = smoothstep(0.0, 1.5 / 255.0, dither_lum);
+    c += (ign(gl_FragCoord.xy) - 0.5) * (1.0 / 255.0) * dither_mask;
 
     // Exposure warning: a border-only red pulse. Kept out of the centre so a
     // shadowed floor pixel stays at exactly 0 (the pure-black contract).
