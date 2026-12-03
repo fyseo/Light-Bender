@@ -81,13 +81,13 @@ void main() {
     }
 
     // Wall top fade into mist: vertical faces (N.y near 0) near height 1.2
-    // fade into the backdrop mist color. uWallFade = 0 disables this.
+    // fade into the dark backdrop fog color. uWallFade = 0 disables this.
     if (uWallFade > 0.0 && abs(N.y) < 0.15) {
         float wall_top = 1.2;
         float fade_start = wall_top - uWallFade;
         float wall_fade = smoothstep(fade_start, wall_top, vWorldPos.y);
-        vec3 mist_color = vec3(0.105, 0.145, 0.185);
-        color = mix(color, mist_color, wall_fade);
+        vec3 fog_color = vec3(0.004, 0.006, 0.010);
+        color = mix(color, fog_color, wall_fade);
     }
 
     // Cosmetic violet penumbra rim around lit pools. Never used for damage.

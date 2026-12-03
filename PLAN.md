@@ -820,3 +820,14 @@ entries.
   - **Shader method**: added `Shader.set_vec4()` for vec4 uniforms.
 - **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2843 edge_coverage=1.32%`; `tools/validate_level.py levels/room01.json levels/room02.json` -> both PASS; `python -m unittest discover -s tests -v` -> 9 passed; `git diff --check` clean.
 - **Next:** Live-playtest The Seam to verify fog feel and wall fade; then guard question (Topic 3).
+
+### Handoff — Backdrop fog checkpoint (WIP) — 2026-12-03
+- **Status:** paused
+- **Result:** Checkpoint of the user-driven fog rework before the next visual pass. Fog is now near-black abyss + drifting mist wisps, world-projected from the room center; `fog_start` was redefined as a 0..1 fraction of the room half-extent and `fog_end` as units beyond the bounds. The look is **not signed off**: the user still sees the old screen-space "ruins" rectangles, reads the fog as camera-relative, and wants it darker/murkier with a dark water surface under it.
+- **Files / git:** `shaders/core/backdrop.frag` (main rewritten: ground-plane world projection, radial fog, 4-octave parts, dimmed sky/water, dead `mist_layer` removed), `shaders/core/geometry.frag` (wall fade to abyss color), `src/lightbender/game/level.py` (`BackdropSpec` defaults/semantics + clamping), `src/lightbender/render/renderer.py` (defaults/docstring), `levels/room01.json` (0.35/5.0), `levels/room02.json` (0.25/6.0, wall_fade 0.8), `tools/capture_frame.py` (optional player x/z), `tools/analyze_frame.py`, `tools/analyze_regions.py` (new reviewers); `PLAN.md` this entry. Committed as a checkpoint; not pushed.
+- **Notes:**
+  - This is a WIP checkpoint, not D2 signoff. `docs/LEVEL_FORMAT.md` still has no `backdrop` section; document it in the signoff commit.
+  - Confirmed from a live screenshot: the faint vertical rectangles are the screen-space `ruins` loop in `backdrop.frag` (`v_uv`-based) — camera-locked by construction and the main reason the backdrop still feels camera-relative. Planned: delete the loop, add a world-anchored near-black water plane with subtle texture that the fog blends into, lower the mist ceiling for a murkier read.
+  - Captures used: `captures/frame_room2_center.png` (center hides far field), `captures/frame_room2_edge.png` (fog visible past the east wall), `captures/frame_room1_center.png`. Captures are gitignored.
+- **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2655 edge_coverage=1.32%`; `tools/validate_level.py levels/room01.json levels/room02.json` -> both PASS; `python -m unittest discover -s tests -v` -> 9 passed; `git diff --check` clean.
+- **Next:** Visual pass: remove the screen-space ruins, add world-anchored dark water + ripple, darken/murk the mist, verify world-anchoring from two nearby player positions, then document `backdrop` in `LEVEL_FORMAT.md` and commit D2 signoff. Blocked by nothing.

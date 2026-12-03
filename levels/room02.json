@@ -19,8 +19,8 @@
     {"x": 0.0, "z": -9.0, "dir": [0.0, 1.0], "cone_deg": 30.0, "range": 22.0, "color": [1.0, 0.7, 0.36], "shatterable": false}
   ],
   "backdrop": {
-    "fog_start": 0.0,
-    "fog_end": 4.0,
+    "fog_start": 0.25,
+    "fog_end": 6.0,
     "wall_fade": 0.8
   }
 }

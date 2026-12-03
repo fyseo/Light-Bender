@@ -20,8 +20,8 @@
     {"x": -11.0, "z": -11.0, "dir": [1.0, 1.0], "cone_deg": 60.0, "range": 30.0, "color": [1.0, 0.7, 0.36]}
   ],
   "backdrop": {
-    "fog_start": 0.5,
-    "fog_end": 3.0,
+    "fog_start": 0.35,
+    "fog_end": 5.0,
     "wall_fade": 0.0
   }
 }

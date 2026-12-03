@@ -78,8 +78,8 @@ class LampSpec:
 class BackdropSpec:
     """Optional per-room backdrop fog/atmosphere settings."""
 
-    fog_start: float = 0.5    # fog begins this many units INSIDE bounds
-    fog_end: float = 4.0      # fog opaque this many units OUTSIDE bounds
+    fog_start: float = 0.35   # 0..1 fraction of room half-extent where fog begins
+    fog_end: float = 5.0      # units beyond bounds where fog is fully opaque
     wall_fade: float = 0.0    # wall top fade height 0..1.2 (0 = no fade)
 
 
@@ -372,16 +372,19 @@ def _parse_room(data: Any) -> Room:
         _parse_lamp(value, index) for index, value in enumerate(raw_lamps)
     ]
 
-    # Optional backdrop fog settings
+    # Optional backdrop fog settings.
+    # fog_start is a 0..1 fraction of the room half-extent where fog begins
+    # (0 = at the bounds edge, 1 = at the room center). fog_end is units
+    # beyond the bounds where fog becomes fully opaque.
     backdrop: BackdropSpec = BackdropSpec()
     raw_backdrop = root.get("backdrop")
     if isinstance(raw_backdrop, dict):
         fog_start = raw_backdrop.get("fog_start")
         if isinstance(fog_start, (int, float)):
-            backdrop.fog_start = max(0.0, float(fog_start))
+            backdrop.fog_start = max(0.0, min(1.0, float(fog_start)))
         fog_end = raw_backdrop.get("fog_end")
         if isinstance(fog_end, (int, float)):
-            backdrop.fog_end = max(backdrop.fog_start, float(fog_end))
+            backdrop.fog_end = max(0.0, float(fog_end))
         wall_fade = raw_backdrop.get("wall_fade")
         if isinstance(wall_fade, (int, float)):
             backdrop.wall_fade = max(0.0, min(1.2, float(wall_fade)))

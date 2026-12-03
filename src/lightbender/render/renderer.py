@@ -86,8 +86,8 @@ class Renderer:
         # Room bounds for backdrop bounds-aware fog (xmin, xmax, zmin, zmax)
         self.room_bounds: tuple[float, float, float, float] = (-12.0, 12.0, -12.0, 12.0)
         # Fog parameters (per-room, set when room loads)
-        self.fog_start: float = 0.5    # fog begins this many units inside bounds
-        self.fog_end: float = 4.0      # fog opaque this many units outside bounds
+        self.fog_start: float = 0.35   # 0..1 fraction of room half-extent
+        self.fog_end: float = 5.0      # units beyond bounds where fog is opaque
         self.wall_fade: float = 0.0    # wall top fade height (0 = no fade)
         # HUD state, pushed by the game each frame. All procedural: no textures.
         self.hud_show = 0.0
@@ -119,11 +119,11 @@ class Renderer:
         if self.lightmap is not None:
             self.lightmap.rebuild(self._cones, self._casters, ambient)
 
-    def set_backdrop_fog(self, fog_start: float = 0.5, fog_end: float = 4.0, wall_fade: float = 0.0) -> None:
+    def set_backdrop_fog(self, fog_start: float = 0.35, fog_end: float = 5.0, wall_fade: float = 0.0) -> None:
         """Set per-room backdrop fog parameters.
 
-        fog_start: fog begins this many units INSIDE bounds (default 0.5u)
-        fog_end: fog opaque this many units OUTSIDE bounds (default 4.0u)
+        fog_start: 0..1 fraction of room half-extent where fog begins (default 0.35)
+        fog_end: units beyond bounds where fog is fully opaque (default 5.0u)
         wall_fade: wall top fade height 0..1.2 (0 = no fade, default 0)
         """
         self.fog_start = fog_start
