@@ -39,6 +39,9 @@ uniform float uSenseRadius;
 uniform float uSenseStrength;
 uniform vec3 uSenseColor;
 uniform float uWallFade;    // wall top fade height 0..1.2 (0 = no fade)
+uniform float uWallTop;     // world Y of the wall tops
+uniform vec4 uRoomBounds;   // xmin, xmax, zmin, zmax
+uniform vec3 uMistColor;    // shared backdrop mist colour
 
 void main() {
     vec3 N = normalize(vNormal);
@@ -80,14 +83,30 @@ void main() {
         color += uSenseColor * uSenseStrength * sense_mask * sense_form;
     }
 
-    // Wall top fade into mist: vertical faces (N.y near 0) near height 1.2
-    // fade into the dark backdrop fog color. uWallFade = 0 disables this.
-    if (uWallFade > 0.0 && abs(N.y) < 0.15) {
-        float wall_top = 1.2;
-        float fade_start = wall_top - uWallFade;
-        float wall_fade = smoothstep(fade_start, wall_top, vWorldPos.y);
-        vec3 fog_color = vec3(0.004, 0.006, 0.010);
-        color = mix(color, fog_color, wall_fade);
+    // Wall-edge blend: walls (IDs 10..99) fade into the backdrop mist at the
+    // top and on their exterior faces. This removes the hard black band where
+    // an unlit wall silhouette meets the fog. Floors (mode 1) are excluded so
+    // shadowed floor pixels stay exactly black (RULES B.17); blocks, lamps and
+    // the player are never faded.
+    if (uMode != 1 && uId >= 10.0 && uId < 100.0) {
+        vec2 room_center = (uRoomBounds.xy + uRoomBounds.zw) * 0.5;
+        vec2 room_half = vec2(
+            uRoomBounds.y - uRoomBounds.x,
+            uRoomBounds.w - uRoomBounds.z
+        ) * 0.5;
+        vec2 q = abs(vWorldPos.xz - room_center) - room_half;
+        float outside = max(q.x, q.y);
+
+        float top_fade = 0.0;
+        if (uWallFade > 0.0) {
+            float fade_start = uWallTop - uWallFade;
+            top_fade = smoothstep(fade_start, uWallTop, vWorldPos.y);
+        }
+        // Walls sit just inside the bounds, so the outermost face is at
+        // `outside == 0`; fade that edge and the outer half of the top cap.
+        float outer_fade = smoothstep(-0.30, 0.0, outside);
+        float wall_fade = max(top_fade, outer_fade);
+        color = mix(color, uMistColor, wall_fade);
     }
 
     // Cosmetic violet penumbra rim around lit pools. Never used for damage.

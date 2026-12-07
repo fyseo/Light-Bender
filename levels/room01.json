@@ -22,6 +22,6 @@
   "backdrop": {
     "fog_start": 0.35,
     "fog_end": 5.0,
-    "wall_fade": 0.0
+    "wall_fade": 0.8
   }
 }

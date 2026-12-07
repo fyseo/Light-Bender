@@ -317,6 +317,29 @@ screen-space "ruins" rectangles were deleted: they were `v_uv`-based,
 camera-locked, and read as random props rather than distant architecture.
 Distant silhouettes, if wanted later, must be world-space.
 
+**Fog model update (2026-12-08, level-anchored curtain):** live review rejected
+the old model for four reasons. The amber `horizon_catch` read as a leftover
+yellow ring. The near water was much darker than the fog, so it read as a dark
+disc inside that ring. The upward-ray density used
+`camera.xz + ray.xz * BASIN_RADIUS`, so the fog ring followed the player. And
+the wisp texture sat on a 3 u mist layer, producing ~96 px of screen slide for a
+1 u walk, which read as the pattern moving opposite to the player. The
+replacement samples the whole backdrop on a **level-anchored ground plane**:
+the plane distance still comes from the camera height for correct perspective,
+but the pattern origin is the room centre, so a player step does not translate
+the grain. The locked 52-degree camera means the visible backdrop is mostly that
+water/fog plane, not a sky band, which is why the old amber "horizon" and the
+dark water disc appeared mid-frame. The fog and water share that coordinate
+frame. The fog is
+five-octave domain-warped noise with a wide `ABYSS..MIST` colour range, so it
+reads as many small parts rather than one flat sheet. The water fades into the
+same fog by `fog_end`, removing the dark disc. The amber term is deleted. Walls
+(IDs 10-99 only) fade at the top and on their outer edge to the same mist
+colour, so the silhouette dissolves into the fog; the shadowed floor stays
+exactly black (B.17). `fog_start` now means units outside the bounds (default
+0.25) and `fog_end` units outside (default 6.0). The composite dither and the
+post-composite review rule are unchanged.
+
 **Dark-gradient banding (2026-12-03):** the final composite is so dark that an
 8-bit framebuffer exposes only ~24 levels across the whole backdrop, turning the
 smooth radial falloff into large contour plates that look like fake geometry.
@@ -368,3 +391,9 @@ full live visual playtest remains open.
   remains units beyond the bounds. Added composite dithering after discovering
   the dark gradient banded into fake-looking plates at 8 bits. The world-anchor
   test (1 u camera move) now measures ~96 px of fog shift, confidence 0.998.
+- **2026-12-08** - Replaced the world-parallax fog with a level-anchored ground
+  plane after live review: removed the amber horizon ring and the camera-centred
+  density ring, matched the water to the fog base, and blended wall tops and
+  exterior edges into the mist. The fog no longer slides opposite the player;
+  the stability check now expects a near-zero screen shift instead of ~96 px of
+  parallax.

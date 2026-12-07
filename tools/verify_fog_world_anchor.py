@@ -1,4 +1,4 @@
-r"""Measure whether the backdrop fog is world-anchored or camera/screen-anchored.
+r"""Measure whether the backdrop fog slides when the player walks.
 
 Run from the repo root:
 
@@ -9,9 +9,11 @@ room geometry) at player positions (0, 0) and (1, 0), and phase-correlates the
 fog texture in the two HDR captures. Because the fixed-yaw camera follows the
 player, moving the player +1 world unit also moves the camera +1 world unit.
 
-A nonzero screen shift that scales with the camera translation is the signature
-of a world-anchored fog pattern. A near-zero shift means the pattern is locked
-to the camera/screen. The two tonemapped captures are written to captures/.
+The current fog is a level-anchored ground plane, so the intended result is a
+near-zero screen shift: the grain is sampled from the room centre, not from a
+nearby world layer. A large shift means the pattern is riding a close layer and
+sliding opposite the player, which is the regression this tool guards against.
+The two tonemapped captures are written to captures/.
 """
 from __future__ import annotations
 
@@ -32,15 +34,14 @@ ROOM_INDEX = 1
 POSITIONS = ((0.0, 0.0), (1.0, 0.0))
 # Freeze shader time so the only difference between captures is camera motion.
 FROZEN_TIME = 12.345
-# Ignore the top of the frame (horizon/sky band and any screen-space
-# silhouettes, which would bias the correlation toward zero) and the bottom
-# (a very low-contrast water gradient where the peak is unreliable). The middle
-# band is where the world-projected mist dominates.
-ROI_TOP = 0.28
-ROI_BOTTOM = 0.80
-# Parallax sanity thresholds, in pixels, for a ~1.0 world-unit camera move.
-WORLD_MIN_PX = 8.0
-CAMERA_MAX_PX = 3.0
+# Measure the fog curtain in the upper half of the frame. Keep the ROI above
+# the water horizon (ray.y = 0 sits near the screen centre) so the world-anchored
+# water ripple cannot bias the result with its own parallax.
+ROI_TOP = 0.08
+ROI_BOTTOM = 0.46
+# Stability thresholds, in pixels, for a ~1.0 world-unit camera move.
+STABLE_MAX_PX = 3.0
+SLIDING_MIN_PX = 8.0
 MIN_CONFIDENCE = 0.50
 
 
@@ -146,14 +147,14 @@ def _phase_shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
 
 
 def _classify(shift_x: float, shift_y: float, confidence: float) -> str:
-    """Map the measured shift onto WORLD / CAMERA / UNCLEAR."""
+    """Map the measured shift onto STABLE / SLIDING / UNCLEAR."""
     if confidence < MIN_CONFIDENCE:
         return "UNCLEAR"
     magnitude = float(np.hypot(shift_x, shift_y))
-    if magnitude >= WORLD_MIN_PX:
-        return "WORLD"
-    if magnitude <= CAMERA_MAX_PX:
-        return "CAMERA"
+    if magnitude <= STABLE_MAX_PX:
+        return "STABLE"
+    if magnitude >= SLIDING_MIN_PX:
+        return "SLIDING"
     return "UNCLEAR"
 
 
@@ -182,10 +183,10 @@ def main() -> None:
         gray_a = _luma_top_down(captures[0])
         gray_b = _luma_top_down(captures[1])
         shift_x, shift_y, confidence = _phase_shift(gray_a, gray_b)
-        anchor = _classify(shift_x, shift_y, confidence)
+        result = _classify(shift_x, shift_y, confidence)
         print(
-            f"FOG_ANCHOR_TEST shift_x={shift_x:+.2f} shift_y={shift_y:+.2f} "
-            f"confidence={confidence:.3f} anchor={anchor}"
+            f"FOG_STABILITY_TEST shift_x={shift_x:+.2f} shift_y={shift_y:+.2f} "
+            f"confidence={confidence:.3f} result={result}"
         )
     finally:
         app.text.destroy()

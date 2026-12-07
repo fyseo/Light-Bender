@@ -94,16 +94,16 @@ An optional `backdrop` object tunes the drowned-basin atmosphere per room. It is
 
 | Field | Type | Units | Meaning |
 |---|---|---|---|
-| `fog_start` | float | fraction `0..1` | Fraction of the room half-extent inside the bounds where fog begins. `0` starts at the perimeter, `1` at the room centre. Default `0.35`. |
-| `fog_end` | float | world units | Distance **beyond** the bounds where fog becomes fully opaque. Default `5.0`. |
-| `wall_fade` | float | world units | Height at the wall top (`0..1.2`) over which vertical wall faces fade into the basin void; `0` disables the fade. Default `0.0`. |
+| `fog_start` | float | world units | Distance **outside** the room bounds where the water fog begins. `0` starts at the perimeter. Clamped `0..20`. Default `0.25`. |
+| `fog_end` | float | world units | Distance **outside** the room bounds where the fog is fully opaque. Clamped `0.25..40`; forced above `fog_start`. Default `6.0`. |
+| `wall_fade` | float | world units | Height below the wall top (`0..1.2`) over which wall tops and exterior edges fade into the shared mist colour. `0` disables the top fade. Default `0.0`; Rooms 1-2 use `0.8`. |
 
-Fog is anchored to the level, not the camera: density uses each view ray's
-projection onto the world ground plane, so the room centre cannot see the far
-basin and the fog gets thicker the further out you look. The wisp texture is
-sampled on a fixed-height mist layer, so its grain slides with the world as the
-player walks rather than sticking to the screen. Walled rooms can fade their
-walls into the mist; boundary-light rooms can leave `wall_fade` at `0`.
+The fog and water are anchored to the level, not the camera: they share a
+ground-plane pattern whose origin is the room centre, so walking does not slide
+the grain. The water fades into the same fog base, so the surface dissolves
+instead of forming a dark disc. Walls fade into that same mist colour; shadowed
+floor pixels remain exactly black (`RULES.md` B.17), so only non-floor geometry
+blends.
 
 ```json
 "backdrop": {"fog_start": 0.25, "fog_end": 6.0, "wall_fade": 0.8}

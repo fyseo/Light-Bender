@@ -86,9 +86,13 @@ class Renderer:
         # Room bounds for backdrop bounds-aware fog (xmin, xmax, zmin, zmax)
         self.room_bounds: tuple[float, float, float, float] = (-12.0, 12.0, -12.0, 12.0)
         # Fog parameters (per-room, set when room loads)
-        self.fog_start: float = 0.35   # 0..1 fraction of room half-extent
-        self.fog_end: float = 5.0      # units beyond bounds where fog is opaque
+        self.fog_start: float = 0.25   # units outside the bounds where water fog begins
+        self.fog_end: float = 6.0      # units outside the bounds where fog is opaque
         self.wall_fade: float = 0.0    # wall top fade height (0 = no fade)
+        self.wall_top: float = 1.2     # world Y of the wall tops (set per room)
+        # Mean backdrop mist colour, shared with geometry wall-edge blending.
+        # Keep in sync with FOG_BASE in `shaders/core/backdrop.frag`.
+        self.mist_color = glm.vec3(0.011, 0.015, 0.021)
         # HUD state, pushed by the game each frame. All procedural: no textures.
         self.hud_show = 0.0
         self.hud_exposure = 1.0
@@ -119,16 +123,25 @@ class Renderer:
         if self.lightmap is not None:
             self.lightmap.rebuild(self._cones, self._casters, ambient)
 
-    def set_backdrop_fog(self, fog_start: float = 0.35, fog_end: float = 5.0, wall_fade: float = 0.0) -> None:
+    def set_backdrop_fog(
+        self,
+        fog_start: float = 0.25,
+        fog_end: float = 6.0,
+        wall_fade: float = 0.0,
+        wall_top: float = 1.2,
+    ) -> None:
         """Set per-room backdrop fog parameters.
 
-        fog_start: 0..1 fraction of room half-extent where fog begins (default 0.35)
-        fog_end: units beyond bounds where fog is fully opaque (default 5.0u)
-        wall_fade: wall top fade height 0..1.2 (0 = no fade, default 0)
+        fog_start: units outside the room bounds where water fog begins (default 0.25)
+        fog_end: units outside the room bounds where the fog is opaque (default 6.0u)
+        wall_fade: height below the wall top over which walls fade to mist
+                   (0..1.2; 0 disables the top fade, default 0)
+        wall_top: world Y of the wall tops (used for the fade band)
         """
         self.fog_start = fog_start
         self.fog_end = fog_end
         self.wall_fade = wall_fade
+        self.wall_top = wall_top
 
     def reload_shaders(self) -> None:
         """Recompile every program from disk. Bound to F5 in the harness."""
@@ -190,7 +203,6 @@ class Renderer:
         shader.set_vec4("uRoomBounds", (xmin, xmax, zmin, zmax))
         shader.set_float("uFogStart", self.fog_start)
         shader.set_float("uFogEnd", self.fog_end)
-        shader.set_float("uWallFade", self.wall_fade)
         self.quad.draw()
         GL.glDepthMask(GL.GL_TRUE)
         GL.glEnable(GL.GL_DEPTH_TEST)
@@ -210,6 +222,11 @@ class Renderer:
         shader.set_float("uGridScale", self.grid_scale)
         shader.set_vec3("uFogColor", self.fog_color)
         shader.set_float("uFogDensity", self.fog_density)
+        # Wall-edge blend into the same mist colour the backdrop uses.
+        shader.set_float("uWallFade", self.wall_fade)
+        shader.set_float("uWallTop", self.wall_top)
+        shader.set_vec4("uRoomBounds", self.room_bounds)
+        shader.set_vec3("uMistColor", self.mist_color)
 
         if self.lightmap is not None:
             self._bind_texture(3, self.lightmap.texture)
@@ -230,7 +247,6 @@ class Renderer:
                 self.sense_strength if self.sense_enabled else 0.0,
             )
             shader.set_vec3("uSenseColor", self.sense_color)
-            shader.set_float("uWallFade", self.wall_fade)
         else:
             shader.set_int("uUseLightmap", 0)
             shader.set_float("uAmbient", 1.0)
@@ -241,7 +257,6 @@ class Renderer:
             shader.set_float("uSenseRadius", self.sense_radius)
             shader.set_float("uSenseStrength", 0.0)
             shader.set_vec3("uSenseColor", self.sense_color)
-            shader.set_float("uWallFade", self.wall_fade)
 
         for instance in instances:
             shader.set_mat4("uModel", instance.model)
