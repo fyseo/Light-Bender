@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-01 (post-Gate-3 fixes; shadow-body first pass + sense tuning)
+> **Last updated:** 2026-12-08 (world-anchored backdrop fog fix, wall-fade/edge fix, light-grey eyes, doc sync)
 
 ---
 
@@ -438,15 +438,19 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 
 ### Locked direction
 
+- **One-level-first polish lock (2026-12-08):** Focus on **one room (`room01.json`)**
+  until every core detail feels right—the player silhouette & cloak feel, fog &
+  map-edge blending, controls (bolt, dash, grab), and basic UI—before designing
+  or tuning further levels.
 - **Player:** an abstract hooded shadow-body, not a humanoid character. No legs;
-  a cloak that tapers into a ragged hem dissolving into the floor; a forward
-  hood (+Z at facing 0) so facing reads. Two faint eyes under the hood — colour
-  **not final**: the current cyan reads wrong; the user wants a light grey
-  (matching the reference), to be applied in the next visual pass.
-  Base footprint <= the 0.35 u collision radius; the cloak may flare above the
-  1.2 u wall height. Dark cloth plus a small emissive core; the cyan→hot
-  exposure shift belongs on the core/eyes, not the cloth. The player still never
-  casts a shadow (C.27).
+  **low and one with the shadow** (crown ~1.02 u, crouched below the 1.2 u wall
+  height instead of towering over walls), blending into dark cloth (`#10141C`,
+  zero cloth emissive) with a wider tattered hem and a floor-hugging **shadow
+  cloak pool** around the base that breathes and stretches with movement/dash.
+  Two faint **light-grey** (`#C8D2DC`) eyes under the forward hood (+Z) shift
+  toward hot amber/orange as exposure drops. No floating cyan cubes/crown above
+  the hood. Base footprint <= the 0.35 u collision radius; the player still
+  never casts a shadow (C.27).
   *First pass built 2026-12-01: `engine/mesh.py::make_shadow_body()`, 576 verts /
   192 tris, base radius 0.296 u, eye anchors at `SHADOW_BODY_EYE_OFFSETS`. Two
   small emissive eye instances carry the cyan→hot shift; the cloth stays `CLOTH`.*
@@ -857,3 +861,27 @@ entries.
   - Composite dither and the post-composite visual-review rule are unchanged.
 - **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2621 edge_coverage=1.32% lit=54.1% black=45.9% ms_per_frame=7.41 size=1600x900`; `tools/verify_fog_world_anchor.py` -> `FOG_STABILITY_TEST shift_x=+0.00 shift_y=+0.00 confidence=1.000 result=STABLE`; `tools/validate_level.py levels/room01.json levels/room02.json` -> both PASS; `python -m unittest discover -s tests -v` -> 9 passed; `compileall -q src/lightbender` clean; `git diff --check` clean. Live post-composite captures at Rooms 1-2 spawn show dark fine fog with no amber ring, no dark disc, and a soft wall-top blend.
 - **Next:** Human live look at Rooms 1-2 for fog density/grain and wall-edge feel; then Gate 4 five-room run (Room 5 solution still open). Blocked by nothing.
+
+### Handoff — D2/D0 backdrop world-anchor fix + mismatch cleanup — 2026-12-08
+- Status: complete (static/headless checks; live GL visual review pending on user machine)
+- Result: Fixed the camera-locked fog regression and `uRoomBounds` swizzle bug, aligned wall-fade silhouettes with the edge pass, wired startup backdrop loading, `F5` backdrop shader reload, and `F4` backdrop toggle (`RULES.md` B.19), tightened `level.py` backdrop validation (`RULES.md` D.34), updated player eyes to light grey (`#C8D2DC`), added `backdrop` blocks to Rooms 3–5, and reconciled `README.md`, `docs/DEMO.md`, `docs/LEVEL_FORMAT.md`, `docs/DESIGN_JOURNAL.md`, `PLAN.md`, and `DIARY.md`.
+- Files / git: `shaders/core/{backdrop,geometry,edge}.frag`, `src/lightbender/render/renderer.py`, `src/lightbender/app.py`, `src/lightbender/game/level.py`, `tools/verify_fog_world_anchor.py`, `levels/room0{3,4,5}.json`, `README.md`, `docs/{DEMO,LEVEL_FORMAT,DESIGN_JOURNAL}.md`, `PLAN.md`, `DIARY.md`; delivered as patch zip for user workspace.
+- Notes:
+  - `backdrop.frag` now intersects `y = 0` (`ground_xz`) for the bounds SDF and primary mist layer (1:1 with the map, zero sliding) and `y = -0.8` (`water_xz`) for the sunken mirror-black basin water and secondary mist layer (subtle slower depth parallax, never faster than the floor).
+  - Fixed `room_center = vec2(uRoomBounds.x + uRoomBounds.y, uRoomBounds.z + uRoomBounds.w) * 0.5` in both `backdrop.frag` and `geometry.frag` (was `(xy + zw) * 0.5`, offsetting center to `(-12, +12)` in Room 1).
+  - `geometry.frag` restricts `wall_fade` to perimeter walls (`uWallFade > 0`), `edge.frag` softens exterior wall-to-backdrop silhouettes by `uWallFade`, and `backdrop.frag` explicitly writes `layout(location = 1) out vec4 out_normal_id`.
+  - `tools/verify_fog_world_anchor.py` now validates `WORLD_ANCHORED` (`25..85 px` shift on a 1u camera step), rejecting both `CAMERA_LOCKED` (`<= 8 px`) and `ELEVATED_SLIDE` (`> 85 px`).
+- Validation: `python3 -m compileall -q src/lightbender` -> clean; `shadow_volume`, `exposure`, `state`, `level.py` backdrop validation tests, and JSON schema checks pass; live OpenGL `main.py --selftest` and `tools/verify_fog_world_anchor.py` to be run on the user's GPU machine.
+- Next: Extract patch zip into repo root, run `python main.py --selftest`, `PYTHONPATH=src python tools/verify_fog_world_anchor.py`, and visually verify Rooms 1–2 (including `F4` and `F5`); then proceed with Gate 4 visual/design polish (Room 5, audio/HUD/lore design pass). Blocked by nothing.
+
+### Handoff — One-level-first polish: player cloak, map edges, bolt & dash — 2026-12-08
+- Status: complete (static/headless checks; live visual & feel check pending on user machine)
+- Result: Locked the **one-level-first** polish strategy in `PLAN.md`, `docs/DESIGN_JOURNAL.md`, and `DIARY.md`. Removed the floating cyan `hud_core_instances` from above the player's head; rebuilt the player into a low (~1.02 u), crouched, dark-blending shadow-body with a floor-hugging cloak pool and dash afterimage trail; blended map edges by trimming the 1 u protruding floor shelf, fading perimeter floor grid lines, and adding a perimeter mist hug; upgraded the shadow-bolt into an oriented mid-height (`y = 0.52`) shard with a 3-segment trail; and fixed dash mid-path wall checks, aim-directed standing dash, and accidental exit-disc fizzle flashing.
+- Files / git: `src/lightbender/engine/mesh.py`, `src/lightbender/app.py`, `src/lightbender/game/verbs.py`, `shaders/core/{backdrop,geometry}.frag`, `PLAN.md`, `docs/DESIGN_JOURNAL.md`, `DIARY.md`; delivered as patch zip for user workspace.
+- Notes:
+  - `make_shadow_body()` now sits below the 1.2 u walls (`hood_y = 0.80`, crown ~1.02 u, `base_radius <= 0.34`), paired with `make_shadow_cloak_pool()` hugging `y = 0.01..0.03` and deep obsidian cloth (`#10141C`, `emissive = 0.0`).
+  - `hud_core_instances` are no longer submitted to `Renderer.draw()` so nothing blue floats above the hood; `hud.py` pure-data contract remains untouched.
+  - `try_dash()` now checks `segment_box_hit` along `(px, pz) -> (lx, lz)` so thin intervening walls fizzle cleanly instead of spending 18 exposure on a wall slam, and standing-still `Space` dashes toward the mouse cursor (`aim`).
+  - Floor mesh now matches `room.bounds` exactly (no 1 u shelf sticking out past perimeter walls), with perimeter grid fade in `geometry.frag` (shadowed floor remains strictly black, B.17) and a soft mist hug along `sdf ∈ [0, 2.2]` in `backdrop.frag`.
+- Validation: `python3 -m compileall -q src/lightbender tools` -> clean; `shadow_volume`, `exposure`, `state`, `level`, and `test_demo_qa` (8 non-PyGLM tests) pass; live OpenGL `main.py --selftest`, `mesh.py`, and `verbs.py` self-tests to run on user GPU machine.
+- Next: Extract zip, run `python main.py --selftest` and live-test Room 1 feel (player cloak/height, map edges, bolt visuals, dash responsiveness, basic UI); commit once satisfied. Blocked by nothing.

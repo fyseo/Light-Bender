@@ -28,6 +28,7 @@ python main.py
 | `P` | Pause / resume (`Enter` resumes and dismisses the opening card) |
 | `F2` | Debug overlay (light cones, shadow quads, CPU hit test) |
 | `F3` | Toggle shadow-sense readability cue (diagnostic) |
+| `F4` | Toggle drowned-basin backdrop fog & wall-edge blend (diagnostic) |
 | `F5` | Reload the current room and shaders |
 | `R` | Restart the current room (restores block, lamps, cooldowns; exposure 60) |
 | `N` | Skip to the next room (debug; available in any state) |
@@ -36,10 +37,11 @@ python main.py
 
 ## Status
 
-**Gate 4 in progress — Rooms 1–4 playable.** Rooms 1–4 are in the active
-sequence. Room 5 exists as draft JSON but is deliberately outside the sequence
-until its combined route is validated and live-tested. Audio, HUD and lore in
-this build are provisional first-pass placeholders, not final design.
+**Gate 4 in progress — Rooms 1–2 active in sequence.** `config.ROOM_SEQUENCE`
+currently runs Rooms 1–2 (`Awakening` -> `The Seam`). Rooms 3–4 exist as
+validated JSON outside the active sequence while the level-design grammar and
+atmosphere pass settle; Room 5 exists as an unvalidated draft JSON. Audio, HUD
+and lore in this build are provisional first-pass placeholders, not final design.
 Room 1, “Awakening,” is playable from spawn to exit. Slide the block to extend its shadow across the lethal beam; the direct route bleaches out before the exit. All five verbs are wired: move, aim, bolt, grab/slide, and dash (15° wheel rotation is a grab modifier). Planar 2D shadow volumes are rendered per lamp into a 1024² world-XZ lightmap; the same polygons drive the CPU `is_lit()` test and exposure meter. `F2` shows the cone rays and shadow quads.
 
 ```powershell

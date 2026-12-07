@@ -44,6 +44,7 @@ demo. Existing PNG captures are still images, not a substitute for rehearsal.
 | G | Toggle god mode |
 | F2 | Toggle FPS/entity/lamp/shadow-quad/CPU-hit diagnostic |
 | F3 | Toggle the cosmetic shadow-sense cue |
+| F4 | Toggle the cosmetic drowned-basin backdrop fog and wall fade |
 | F5 | Reload the current room and shaders from disk |
 | M | Toggle global audio mute via `Audio.toggle_mute()` |
 | ESC | Quit |
@@ -67,8 +68,10 @@ Room positions, names, and sequence order come from `config.ROOM_SEQUENCE`.
 Specific solution moves and timings are [UNVERIFIED] until a live run records
 them.
 
-**Current build:** `ROOM_SEQUENCE` is Rooms 1–4. Room 5 is draft JSON outside
-the sequence; its beat below is a future rehearsal note, not verified progress.
+**Current build:** `ROOM_SEQUENCE` is Rooms 1–2 (`Awakening`, `The Seam`).
+Rooms 3–4 are validated draft JSON outside the active sequence and Room 5 is an
+unvalidated draft JSON; their beats below are future rehearsal notes, not
+verified progress.
 
 ### 0–10 seconds — Room 1: Awakening
 

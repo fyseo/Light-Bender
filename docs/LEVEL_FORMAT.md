@@ -98,12 +98,15 @@ An optional `backdrop` object tunes the drowned-basin atmosphere per room. It is
 | `fog_end` | float | world units | Distance **outside** the room bounds where the fog is fully opaque. Clamped `0.25..40`; forced above `fog_start`. Default `6.0`. |
 | `wall_fade` | float | world units | Height below the wall top (`0..1.2`) over which wall tops and exterior edges fade into the shared mist colour. `0` disables the top fade. Default `0.0`; Rooms 1-2 use `0.8`. |
 
-The fog and water are anchored to the level, not the camera: they share a
-ground-plane pattern whose origin is the room centre, so walking does not slide
-the grain. The water fades into the same fog base, so the surface dissolves
-instead of forming a dark disc. Walls fade into that same mist colour; shadowed
-floor pixels remain exactly black (`RULES.md` B.17), so only non-floor geometry
-blends.
+The fog and water are world-anchored to the map plane (never camera-locked):
+the primary mist layer and bounds distance field intersect `y = 0` so they move
+1:1 with the floor and walls, while the sunken mirror-black basin water and
+deeper mist layer sit at `y = -0.8` for subtle background depth parallax. The
+water dissolves smoothly into the mist by `fog_end`, avoiding any dark disc or
+amber ring. Perimeter walls fade into that same mist colour and soften their
+exterior edge outlines when `wall_fade > 0`; shadowed floor pixels remain
+exactly black (`RULES.md` B.17). Invalid `backdrop` field types raise
+`LevelError` (`RULES.md` D.34).
 
 ```json
 "backdrop": {"fog_start": 0.25, "fog_end": 6.0, "wall_fade": 0.8}
@@ -141,6 +144,6 @@ an out-of-range `color`, or an `angle_deg` that is not a multiple of 15.
   "lamps": [
     {"x": -11.0, "z": -11.0, "dir": [1.0, 1.0], "cone_deg": 60.0, "range": 30.0, "color": [1.0, 0.7, 0.36]}
   ],
-  "backdrop": {"fog_start": 0.35, "fog_end": 5.0, "wall_fade": 0.0}
+  "backdrop": {"fog_start": 0.35, "fog_end": 5.0, "wall_fade": 0.8}
 }
 ```

@@ -487,6 +487,7 @@ def try_bolt(world, aim) -> Bolt | None:
         owner_id=player.id,
     )
     world.bolts.append(bolt)
+    player.facing = math.atan2(dirx, dirz)
     player.bolt_cooldown = BOLT_COOLDOWN
     return bolt
 
@@ -519,9 +520,14 @@ def try_dash(world, direction) -> bool:
     lz = pz + uz * DASH_DISTANCE
 
     # Fizzle checks happen before any exposure is spent.
+    boxes = world.collision_boxes()
     if world.is_lit_at(lx, lz):
         return False
-    if overlaps_any((lx, lz), _player_radius(world), world.collision_boxes()):
+    if overlaps_any((lx, lz), _player_radius(world), boxes):
+        return False
+    # Reject dashes blocked mid-path by a thin wall or block so the player
+    # never spends 18 exposure only to slam into an obstacle halfway across.
+    if any(segment_box_hit((px, pz), (lx, lz), box) is not None for box in boxes):
         return False
     try:
         xmin, xmax, zmin, zmax = (float(v) for v in world.bounds)
@@ -536,6 +542,7 @@ def try_dash(world, direction) -> bool:
 
     player.dash_left = DASH_TIME
     player.dash_dir = glm.vec3(ux, 0.0, uz)
+    player.facing = math.atan2(ux, uz)
     player.dash_cooldown = DASH_COOLDOWN
     return True
 

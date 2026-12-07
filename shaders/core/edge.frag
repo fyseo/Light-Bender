@@ -9,6 +9,7 @@ uniform vec2 uResolution;
 uniform float uNear;
 uniform float uFar;
 uniform float uThickness;
+uniform float uWallFade;
 
 float linear_depth(float d) {
     float z = d * 2.0 - 1.0;
@@ -22,6 +23,10 @@ void main() {
     vec3 n0 = nC.xyz * 2.0 - 1.0;
     float e = 0.0;
 
+    bool centerIsWall = (nC.a >= 10.0 && nC.a < 100.0);
+    bool centerIsBackdrop = (dC >= uFar * 0.99);
+    float mistSoften = clamp(uWallFade / 1.2, 0.0, 1.0);
+
     vec2 offsets[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
     for (int i = 0; i < 4; ++i) {
         vec2 uv = vUV + offsets[i] * texel;
@@ -33,7 +38,18 @@ void main() {
         float depthEdge = smoothstep(0.012, 0.035, rel);
         float normalEdge = 1.0 - smoothstep(0.80, 0.95, dot(n0, n1));
         float idEdge = step(0.5 / 255.0, abs(nC.a - nN.a));
-        e = max(e, max(depthEdge, max(normalEdge, idEdge)));
+        float sampleEdge = max(depthEdge, max(normalEdge, idEdge));
+
+        // When wall mist-fading is active, soften the dark outline along the
+        // exterior wall-to-backdrop silhouette so mist-blended walls do not
+        // show a hard black border floating in the fog.
+        bool neighborIsWall = (nN.a >= 10.0 && nN.a < 100.0);
+        bool neighborIsBackdrop = (dN >= uFar * 0.99);
+        if (mistSoften > 0.0 && ((centerIsWall && neighborIsBackdrop) || (centerIsBackdrop && neighborIsWall))) {
+            sampleEdge *= (1.0 - mistSoften);
+        }
+
+        e = max(e, sampleEdge);
     }
 
     FragEdge = e;

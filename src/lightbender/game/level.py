@@ -372,23 +372,23 @@ def _parse_room(data: Any) -> Room:
         _parse_lamp(value, index) for index, value in enumerate(raw_lamps)
     ]
 
-    # Optional backdrop fog settings.
+    # Optional backdrop fog settings (validated loudly per RULES D.34).
     # fog_start is the distance outside the room bounds where fog begins;
     # fog_end is the distance outside the bounds where fog becomes opaque.
     backdrop: BackdropSpec = BackdropSpec()
-    raw_backdrop = root.get("backdrop")
-    if isinstance(raw_backdrop, dict):
-        fog_start = raw_backdrop.get("fog_start")
-        if isinstance(fog_start, (int, float)):
-            backdrop.fog_start = max(0.0, min(20.0, float(fog_start)))
-        fog_end = raw_backdrop.get("fog_end")
-        if isinstance(fog_end, (int, float)):
-            backdrop.fog_end = max(0.25, min(40.0, float(fog_end)))
+    if "backdrop" in root:
+        raw_backdrop = _object(root["backdrop"], "backdrop")
+        if "fog_start" in raw_backdrop:
+            fog_start = _number(raw_backdrop["fog_start"], "backdrop.fog_start")
+            backdrop.fog_start = max(0.0, min(20.0, fog_start))
+        if "fog_end" in raw_backdrop:
+            fog_end = _number(raw_backdrop["fog_end"], "backdrop.fog_end")
+            backdrop.fog_end = max(0.25, min(40.0, fog_end))
         if backdrop.fog_end <= backdrop.fog_start:
             backdrop.fog_end = backdrop.fog_start + 0.25
-        wall_fade = raw_backdrop.get("wall_fade")
-        if isinstance(wall_fade, (int, float)):
-            backdrop.wall_fade = max(0.0, min(1.2, float(wall_fade)))
+        if "wall_fade" in raw_backdrop:
+            wall_fade = _number(raw_backdrop["wall_fade"], "backdrop.wall_fade")
+            backdrop.wall_fade = max(0.0, min(1.2, wall_fade))
 
     return Room(
         name=name,

@@ -296,14 +296,15 @@ def make_pillar(radius: float, height: float, sides: int = 8, color=(1.0, 1.0, 1
 
 SHADOW_BODY_EYE_OFFSETS: tuple[
     tuple[float, float, float], tuple[float, float, float]
-] = ((-0.065, 1.405, 0.075), (0.065, 1.405, 0.075))
+] = ((-0.055, 0.805, 0.135), (0.055, 0.805, 0.135))
 
 
 def make_shadow_body() -> Mesh:
-    """Build a low-poly hooded shadow-body with a recessed, forward-facing void.
+    """Build a low, crouched hooded shadow-body that merges with the floor.
 
-    The cloak has no legs: its faceted panels narrow toward a ragged, dark hem.
-    Facing 0 points along +Z, where the hood aperture and eye anchors sit.
+    Stays below the 1.2 u wall height (~1.02 u crown) with a wider ragged cloak
+    hem sweeping along y=0 and a forward-leaning hood (+Z at facing 0).
+    Base vertices remain inside the 0.35 u collision radius.
     """
     vertices: list[tuple[float, ...]] = []
     indices: list[int] = []
@@ -331,52 +332,53 @@ def make_shadow_body() -> Mesh:
         emit_triangle((p0, p1, p2), toward, shade, ao)
         emit_triangle((p0, p2, p3), toward, shade, ao)
 
-    # Twelve-sided cloak rings. The base is deliberately narrower than the
-    # collision radius and its deterministic height/radius offsets break up the
-    # hem into shallow points without allowing any vertex to leave the footprint.
+    # Low, wide tattered cloak skirt sweeping close to the floor (base_radius <= 0.34).
     sides = 12
-    hem_y = (0.018, 0.055, 0.027, 0.012, 0.043, 0.020, 0.060, 0.016, 0.031, 0.010, 0.048, 0.022)
-    hem_r = (0.270, 0.292, 0.278, 0.263, 0.286, 0.270, 0.296, 0.266, 0.281, 0.260, 0.289, 0.272)
+    hem_y = (0.012, 0.042, 0.018, 0.008, 0.036, 0.014, 0.048, 0.012, 0.025, 0.008, 0.038, 0.016)
+    hem_r = (0.315, 0.336, 0.322, 0.305, 0.332, 0.312, 0.338, 0.308, 0.325, 0.302, 0.334, 0.316)
     body_rings: list[list[tuple[float, float, float]]] = []
     for layer in range(4):
         ring: list[tuple[float, float, float]] = []
         for i in range(sides):
             angle = 2.0 * np.pi * i / sides
             if layer == 0:
-                radius, y = hem_r[i], hem_y[i]
+                radius, y, z_shift = hem_r[i], hem_y[i], -0.010
             elif layer == 1:
-                radius, y = 0.225 + (0.008 if i % 3 == 0 else 0.0), 0.43 + 0.012 * (i % 2)
+                radius = 0.255 + (0.012 if i % 3 == 0 else 0.0)
+                y = 0.26 + 0.010 * (i % 2)
+                z_shift = 0.012
             elif layer == 2:
-                radius, y = 0.235 + (0.008 if i % 4 == 1 else 0.0), 0.88 + 0.018 * (i % 3)
+                radius = 0.220 + (0.010 if i % 4 == 1 else 0.0)
+                y = 0.52 + 0.012 * (i % 3)
+                z_shift = 0.035
             else:
-                radius, y = 0.245 + (0.010 if i % 3 == 1 else 0.0), 1.16 + 0.014 * (i % 2)
-            ring.append((radius * np.sin(angle), y, radius * np.cos(angle)))
+                radius = 0.195 + (0.008 if i % 3 == 1 else 0.0)
+                y = 0.70 + 0.010 * (i % 2)
+                z_shift = 0.055
+            ring.append((radius * np.sin(angle), y, radius * np.cos(angle) + z_shift))
         body_rings.append(ring)
 
     for layer in range(len(body_rings) - 1):
         lower, upper = body_rings[layer], body_rings[layer + 1]
         mid_y = (sum(point[1] for point in lower) + sum(point[1] for point in upper)) / (2 * sides)
-        shade = 0.40 + 0.22 * min(1.0, mid_y / 1.15)
-        ao = 0.24 + 0.66 * min(1.0, mid_y / 1.16)
+        shade = 0.28 + 0.24 * min(1.0, mid_y / 0.72)
+        ao = 0.16 + 0.72 * min(1.0, mid_y / 0.72)
         for i in range(sides):
             j = (i + 1) % sides
             p0, p1, p2, p3 = lower[i], lower[j], upper[j], upper[i]
             centre_x = (p0[0] + p1[0] + p2[0] + p3[0]) * 0.25
             centre_z = (p0[2] + p1[2] + p2[2] + p3[2]) * 0.25
-            # A small fixed facet modulation keeps the cloak visibly planar.
-            facet_shade = shade * (0.94 + 0.04 * (i % 3))
-            emit_quad((p0, p1, p2, p3), (centre_x, 0.15, centre_z), facet_shade, ao)
+            facet_shade = shade * (0.92 + 0.05 * (i % 3))
+            emit_quad((p0, p1, p2, p3), (centre_x, 0.18, centre_z), facet_shade, ao)
 
-    # The hood is a faceted rear dome, open at +Z. Its front rim surrounds an
-    # ellipse; progressively smaller rings converge behind the face opening.
-    hood_y = 1.385
+    # Low, forward-leaning hood tucked below wall height (crown ~1.02 u).
+    hood_y = 0.800
     hood_sides = 10
     hood_rings: list[list[tuple[float, float, float]]] = []
-    for rx, ry, z in ((0.225, 0.292, 0.105), (0.195, 0.252, -0.005), (0.135, 0.176, -0.112), (0.067, 0.088, -0.190)):
+    for rx, ry, z in ((0.195, 0.215, 0.160), (0.175, 0.195, 0.055), (0.125, 0.145, -0.055), (0.062, 0.075, -0.140)):
         ring = []
         for i in range(hood_sides):
             angle = 2.0 * np.pi * i / hood_sides
-            # The slight fixed contour variation makes the hood less mechanical.
             variation = 1.0 + (0.025 if i in (1, 4, 7) else -0.012 if i in (2, 6, 9) else 0.0)
             ring.append((rx * variation * np.sin(angle), hood_y + ry * variation * np.cos(angle), z))
         hood_rings.append(ring)
@@ -387,42 +389,107 @@ def make_shadow_body() -> Mesh:
             j = (i + 1) % hood_sides
             p0, p1, p2, p3 = outer[i], outer[j], inner[j], inner[i]
             centre = tuple(sum(point[k] for point in (p0, p1, p2, p3)) * 0.25 for k in range(3))
-            emit_quad((p0, p1, p2, p3), (centre[0], centre[1] - hood_y, centre[2] + 0.015), 0.62 + 0.025 * (i % 3), 0.78)
+            emit_quad((p0, p1, p2, p3), (centre[0], centre[1] - hood_y, centre[2] + 0.015), 0.50 + 0.025 * (i % 3), 0.72)
 
-    hood_tip = (0.0, hood_y, -0.235)
+    hood_tip = (0.0, hood_y - 0.02, -0.195)
     last_ring = hood_rings[-1]
     for i in range(hood_sides):
         j = (i + 1) % hood_sides
         p0, p1 = last_ring[i], last_ring[j]
         centre = ((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1] + hood_tip[1]) / 3.0, (p0[2] + p1[2] + hood_tip[2]) / 3.0)
-        emit_triangle((p0, p1, hood_tip), (centre[0], centre[1] - hood_y, centre[2] + 0.015), 0.64, 0.80)
+        emit_triangle((p0, p1, hood_tip), (centre[0], centre[1] - hood_y, centre[2] + 0.015), 0.52, 0.74)
 
-    # Raised front lip and a short inward-facing tunnel make the near-black
-    # backing read as a recessed void from the fixed three-quarter camera.
     outer_lip = hood_rings[0]
     inner_front = []
     inner_back = []
     for i in range(hood_sides):
         angle = 2.0 * np.pi * i / hood_sides
         shape = 1.0 + (0.025 if i in (1, 4, 7) else -0.012 if i in (2, 6, 9) else 0.0)
-        inner_front.append((0.145 * shape * np.sin(angle), hood_y + 0.198 * shape * np.cos(angle), 0.105))
-        inner_back.append((0.137 * shape * np.sin(angle), hood_y + 0.188 * shape * np.cos(angle), 0.028))
+        inner_front.append((0.125 * shape * np.sin(angle), hood_y + 0.145 * shape * np.cos(angle), 0.160))
+        inner_back.append((0.118 * shape * np.sin(angle), hood_y + 0.138 * shape * np.cos(angle), 0.085))
 
     for i in range(hood_sides):
         j = (i + 1) % hood_sides
         p0, p1, p2, p3 = outer_lip[i], outer_lip[j], inner_front[j], inner_front[i]
-        emit_quad((p0, p1, p2, p3), (0.0, 0.0, 1.0), 0.70 + 0.025 * (i % 2), 0.88)
+        emit_quad((p0, p1, p2, p3), (0.0, 0.0, 1.0), 0.58 + 0.025 * (i % 2), 0.82)
         q0, q1, q2, q3 = inner_front[i], inner_front[j], inner_back[j], inner_back[i]
         centre_x = sum(point[0] for point in (q0, q1, q2, q3)) * 0.25
         centre_y = sum(point[1] for point in (q0, q1, q2, q3)) * 0.25
-        emit_quad((q0, q1, q2, q3), (-centre_x, hood_y - centre_y, 0.02), 0.38, 0.52)
+        emit_quad((q0, q1, q2, q3), (-centre_x, hood_y - centre_y, 0.02), 0.28, 0.45)
 
-    void_centre = (0.0, hood_y, 0.027)
+    void_centre = (0.0, hood_y, 0.082)
     for i in range(hood_sides):
         j = (i + 1) % hood_sides
-        emit_triangle((void_centre, inner_back[i], inner_back[j]), (0.0, 0.0, 1.0), 0.35, 0.62)
+        emit_triangle((void_centre, inner_back[i], inner_back[j]), (0.0, 0.0, 1.0), 0.22, 0.50)
 
     return Mesh(vertices, indices, name="shadow_body")
+
+
+def make_shadow_cloak_pool(sides: int = 16) -> Mesh:
+    """Build a low, ragged floor-hugging shadow cloak skirt around the player.
+
+    Visual-only mesh (never casts a shadow, RULES C.27) that blends the player's
+    hem into the surrounding dark floor like a drifting cloak pool.
+    """
+    vertices: list[tuple[float, ...]] = []
+    indices: list[int] = []
+    centre = (0.0, 0.032, 0.0, 0.0, 1.0, 0.0, 0.28, 0.32, 0.40, 0.55)
+    vertices.append(centre)
+    for i in range(sides):
+        angle = 2.0 * np.pi * i / sides
+        # Deterministic ragged wisps; slightly longer in -Z (trailing behind cloak).
+        back_bias = 0.09 * max(0.0, -np.cos(angle))
+        wisp = 0.46 + 0.09 * (0.5 + 0.5 * np.sin(i * 2.7)) + back_bias
+        y = 0.012 + 0.010 * (i % 2)
+        shade = 0.16 + 0.06 * (i % 2)
+        vertices.append(
+            (
+                float(wisp * np.sin(angle)),
+                float(y),
+                float(wisp * np.cos(angle)),
+                0.0, 1.0, 0.0,
+                shade, shade * 1.08, shade * 1.22,
+                0.35,
+            )
+        )
+    for i in range(sides):
+        j = (i + 1) % sides
+        indices.extend((0, 1 + j, 1 + i))
+    return Mesh(vertices, indices, name="shadow_cloak_pool")
+
+
+def make_bolt_mesh() -> Mesh:
+    """Build a sleek, forward-pointed (+Z) shadow-bolt shard."""
+    tip = (0.0, 0.0, 0.34)
+    tail = (0.0, 0.0, -0.26)
+    ring = (
+        (0.0, 0.075, 0.06),
+        (0.095, 0.0, 0.04),
+        (0.0, -0.075, 0.06),
+        (-0.095, 0.0, 0.04),
+    )
+    vertices: list[tuple[float, ...]] = []
+    indices: list[int] = []
+
+    def add_tri(a, b, c, shade: float) -> None:
+        va, vb, vc = (np.asarray(pt, dtype=np.float64) for pt in (a, b, c))
+        n = _normalise(np.cross(vb - va, vc - va))
+        base = len(vertices)
+        for pt in (a, b, c):
+            vertices.append(
+                (
+                    float(pt[0]), float(pt[1]), float(pt[2]),
+                    float(n[0]), float(n[1]), float(n[2]),
+                    shade, shade, shade, 1.0,
+                )
+            )
+        indices.extend((base, base + 1, base + 2))
+
+    for i in range(4):
+        j = (i + 1) % 4
+        add_tri(tip, ring[j], ring[i], 1.0)
+        add_tri(tail, ring[i], ring[j], 0.65)
+    return Mesh(vertices, indices, name="shadow_bolt")
 
 
 def _cross2(a, b, c) -> float:

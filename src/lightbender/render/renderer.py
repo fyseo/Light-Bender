@@ -85,6 +85,8 @@ class Renderer:
         self._time_accum = 0.0
         # Room bounds for backdrop bounds-aware fog (xmin, xmax, zmin, zmax)
         self.room_bounds: tuple[float, float, float, float] = (-12.0, 12.0, -12.0, 12.0)
+        # Backdrop / fog toggle (F4 diagnostic, RULES B.19).
+        self.backdrop_enabled: bool = True
         # Fog parameters (per-room, set when room loads)
         self.fog_start: float = 0.25   # units outside the bounds where water fog begins
         self.fog_end: float = 6.0      # units outside the bounds where fog is opaque
@@ -146,6 +148,7 @@ class Renderer:
     def reload_shaders(self) -> None:
         """Recompile every program from disk. Bound to F5 in the harness."""
         for shader in (
+            self.sh_backdrop,
             self.sh_geometry,
             self.sh_edge,
             self.sh_threshold,
@@ -186,26 +189,25 @@ class Renderer:
         GL.glCullFace(GL.GL_BACK)
         GL.glFrontFace(GL.GL_CCW)
 
-        # --- camera-relative far-plane backdrop (never writes depth) ---
+        # --- world-anchored drowned-basin backdrop (never writes depth) ---
         # Drawn first with depth test/write off so it cannot occlude room
-        # geometry; the shader follows this camera's view and projection.
-        GL.glDisable(GL.GL_DEPTH_TEST)
-        GL.glDepthMask(GL.GL_FALSE)
-        shader = self.sh_backdrop
-        shader.use()
-        shader.set_float("u_time", time)
-        shader.set_vec2("u_res", (float(self.width), float(self.height)))
-        shader.set_mat4("uView", view)
-        shader.set_mat4("uProj", projection)
-        shader.set_vec3("uCameraPos", eye)
-        # Bounds-aware fog uniforms
-        xmin, xmax, zmin, zmax = self.room_bounds
-        shader.set_vec4("uRoomBounds", (xmin, xmax, zmin, zmax))
-        shader.set_float("uFogStart", self.fog_start)
-        shader.set_float("uFogEnd", self.fog_end)
-        self.quad.draw()
-        GL.glDepthMask(GL.GL_TRUE)
-        GL.glEnable(GL.GL_DEPTH_TEST)
+        # geometry. Toggled at runtime via F4 (RULES B.19).
+        if self.backdrop_enabled:
+            GL.glDisable(GL.GL_DEPTH_TEST)
+            GL.glDepthMask(GL.GL_FALSE)
+            shader = self.sh_backdrop
+            shader.use()
+            shader.set_float("u_time", time)
+            shader.set_mat4("uView", view)
+            shader.set_mat4("uProj", projection)
+            shader.set_vec3("uCameraPos", eye)
+            xmin, xmax, zmin, zmax = self.room_bounds
+            shader.set_vec4("uRoomBounds", (xmin, xmax, zmin, zmax))
+            shader.set_float("uFogStart", self.fog_start)
+            shader.set_float("uFogEnd", self.fog_end)
+            self.quad.draw()
+            GL.glDepthMask(GL.GL_TRUE)
+            GL.glEnable(GL.GL_DEPTH_TEST)
 
         # --- room geometry ---
         shader = self.sh_geometry
@@ -223,7 +225,8 @@ class Renderer:
         shader.set_vec3("uFogColor", self.fog_color)
         shader.set_float("uFogDensity", self.fog_density)
         # Wall-edge blend into the same mist colour the backdrop uses.
-        shader.set_float("uWallFade", self.wall_fade)
+        active_wall_fade = self.wall_fade if self.backdrop_enabled else 0.0
+        shader.set_float("uWallFade", active_wall_fade)
         shader.set_float("uWallTop", self.wall_top)
         shader.set_vec4("uRoomBounds", self.room_bounds)
         shader.set_vec3("uMistColor", self.mist_color)
@@ -284,6 +287,7 @@ class Renderer:
         shader.set_float("uNear", self.near)
         shader.set_float("uFar", self.far)
         shader.set_float("uThickness", 1.0)
+        shader.set_float("uWallFade", active_wall_fade)
         self.quad.draw()
 
         # 3. bloom: threshold + separable blur

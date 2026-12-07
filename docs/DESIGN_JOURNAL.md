@@ -25,8 +25,11 @@ several puzzle steps, a clear visual idea, and a mechanic that returns later in
 harder combinations. A 2–3 beat tutorial chapter is fine; after the tutorial,
 mechanics must recur.
 
-The near-term goal is therefore not "more rooms" but "rooms with several beats",
-built one at a time and verified in the engine.
+**One-level-first polish lock (2026-12-08):** Before designing or tuning further
+rooms, focus on **one level (`room01.json`)** until every core detail feels
+right—the player look/cloak feel, fog & map-edge blending, controls (bolt, dash,
+grab), and basic UI. Only expand to subsequent rooms once this single-room
+vertical slice feels cohesive and intentional.
 
 ---
 
@@ -191,10 +194,14 @@ the low walls so each room feels suspended in the same world.
 - A forward hood (+Z at facing 0) so facing reads at a glance.
 - Two faint eyes under the hood. **Colour is light grey** per the user's review;
   the shipped cyan is wrong and must change in the next visual pass.
-- Base footprint ≤ the 0.35 u collision radius; the cloak may flare above the
-  1.2 u wall height.
-- Dark cloth + a small emissive core. The cyan→hot **exposure shift lives on the
-  core/eyes**, never on the cloth.
+- **Low and one with the shadow (locked 2026-12-08):** crouched silhouette below
+  the 1.2 u wall height (~1.02 u crown), deep obsidian cloth (`#10141C`, zero
+  cloth emissive) that genuinely merges into dark areas, plus a floor-hugging
+  **shadow cloak pool** around the base that breathes in idle and stretches
+  behind movement/dash.
+- No floating cyan blocks/crown above the hood; the **light-grey→hot exposure
+  shift lives on the eyes** (and subtle floor exposure ring), never the cloth.
+- Base footprint ≤ the 0.35 u collision radius.
 - The player never casts a shadow (RULES C.27). Self-cover would break the
   lightmap truth.
 - **Shadow-sense** is cosmetic: a soft quadratic proximity lift on non-floor
@@ -254,10 +261,10 @@ These came out of reading the engine and building the probe. They are the
    partially and put the walking lane beside the caster, not behind it.
 7. **Bolt range is finite: 0.6 s × 22 u/s = 13.2 u.** A lamp farther than that
    from any reachable cell cannot be sniped.
-8. **Every lamp is shatterable, and shattering only ever adds dark.** So a
-   shatterable lamp is a *bypass* for any shadow puzzle unless it is out of bolt
-   range or has no line of sight from a reachable cell. The validator only tests
-   the spawn shot; this is a known design hole, not a solved problem.
+8. **Lamps are shatterable by default (`shatterable: true`), and shattering
+   only ever adds dark.** A shatterable lamp is a *bypass* for any shadow puzzle
+   unless it is out of bolt range, lacks line of sight, or is explicitly marked
+   armored (`"shatterable": false`, introduced in Room 2 "The Seam").
 9. **The validator's route is dark-only.** `_route` accepts a path only through
    clear, unlit 0.5 u nodes, with a 40-point dash penalty. `_replay_path` is the
    exposure truth. A room "passes" only if the no-action route is absent and the
@@ -348,8 +355,9 @@ luminance so an exactly-black shadowed floor pixel stays exactly 0 (RULES B.17).
 Visual review must use the post-composite back buffer, not the HDR preview:
 `tools/capture_frame.py` reads the pre-composite target and is brighter than the
 live image. `tools/verify_fog_world_anchor.py` moves the player 1u (the camera
-follows 1:1) and phase-correlates two backdrop-only captures; a ~95 px shift is
-the world-anchoring signature.
+follows 1:1) and phase-correlates two backdrop-only captures; on the `y = 0..-0.8`
+world-anchored plane, a `~25..85 px` shift (`WORLD_ANCHORED`) matches the floor
+projection (0 px = camera-locked regression; >85 px = elevated foreground slide).
 
 **Future per-chapter shifts:** the journal notes we may swap palettes for an
 epilogue or late chapter (petrol teal, warm dusk, near-mono), but cold slate is
@@ -397,3 +405,21 @@ full live visual playtest remains open.
   exterior edges into the mist. The fog no longer slides opposite the player;
   the stability check now expects a near-zero screen shift instead of ~96 px of
   parallax.
+- **2026-12-08 (Gemini audit & fix)** — Diagnosed why the 2026-12-08 fog was not
+  anchored to the map: `water_xz` used `room_center + ray.xz * dist` (ignoring
+  `uCameraPos.xz`), locking both grain and `rect_sdf` to the screen, and both
+  `backdrop.frag` and `geometry.frag` had a `uRoomBounds` swizzle bug
+  (`(xy + zw) * 0.5` instead of `(x+y, z+w) * 0.5`). Fixed world-anchoring on
+  `y = 0` (mist + bounds) and `y = -0.8` (sunken basin water + deep mist),
+  softened mist-faded wall silhouettes in `edge.frag`, added explicit MRT output
+  to `backdrop.frag`, wired `App.__init__` backdrop loading, `F5` backdrop
+  reload, `F4` backdrop toggle (`RULES.md` B.19), strict `level.py` backdrop
+  validation, and light-grey player eyes.
+- **2026-12-08 (Room 1 feel pass)** — Locked **one-level-first** polish focus.
+  Removed floating blue bolt-core cubes from above the player's head, rebuilt
+  the player lower (~1.02 u) and darker with a floor-hugging cloak pool and
+  dash afterimage trail, blended map edges (trimmed protruding floor shelf,
+  faded perimeter grid lines, added perimeter mist hug), upgraded the
+  shadow-bolt to an oriented mid-height shard with a 3-segment trail, and
+  hardened dash (mid-path wall check, cursor-aimed standing dash, removed
+  accidental exit-disc fizzle flash).

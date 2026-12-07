@@ -48,11 +48,25 @@ void main() {
     vec3 V = normalize(uCameraPos - vWorldPos);
     vec3 base = uBaseColor * vColor;
 
+    vec2 room_center = vec2(
+        uRoomBounds.x + uRoomBounds.y,
+        uRoomBounds.z + uRoomBounds.w
+    ) * 0.5;
+    vec2 room_half = vec2(
+        uRoomBounds.y - uRoomBounds.x,
+        uRoomBounds.w - uRoomBounds.z
+    ) * 0.5;
+    vec2 q = abs(vWorldPos.xz - room_center) - room_half;
+    float outside = max(q.x, q.y);
+
     if (uMode == 1) {
         vec2 coord = vWorldPos.xz * uGridScale;
         vec2 grid = abs(fract(coord - 0.5) - 0.5) / fwidth(coord);
         float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-        base = mix(uFloorColor, uGridColor, line * 0.7);
+        // Softly dissolve floor grid lines near the perimeter walls so the
+        // map edge feels organic. Shadowed floor still tonemaps to 0 (B.17).
+        float edge_grid_fade = smoothstep(0.0, 1.6, -outside);
+        base = mix(uFloorColor, uGridColor, line * 0.7 * edge_grid_fade);
     }
 
     vec3 lamp = vec3(0.0);
@@ -83,29 +97,19 @@ void main() {
         color += uSenseColor * uSenseStrength * sense_mask * sense_form;
     }
 
-    // Wall-edge blend: walls (IDs 10..99) fade into the backdrop mist at the
-    // top and on their exterior faces. This removes the hard black band where
-    // an unlit wall silhouette meets the fog. Floors (mode 1) are excluded so
-    // shadowed floor pixels stay exactly black (RULES B.17); blocks, lamps and
-    // the player are never faded.
-    if (uMode != 1 && uId >= 10.0 && uId < 100.0) {
-        vec2 room_center = (uRoomBounds.xy + uRoomBounds.zw) * 0.5;
-        vec2 room_half = vec2(
-            uRoomBounds.y - uRoomBounds.x,
-            uRoomBounds.w - uRoomBounds.z
-        ) * 0.5;
-        vec2 q = abs(vWorldPos.xz - room_center) - room_half;
-        float outside = max(q.x, q.y);
-
-        float top_fade = 0.0;
-        if (uWallFade > 0.0) {
-            float fade_start = uWallTop - uWallFade;
-            top_fade = smoothstep(fade_start, uWallTop, vWorldPos.y);
-        }
-        // Walls sit just inside the bounds, so the outermost face is at
-        // `outside == 0`; fade that edge and the outer half of the top cap.
-        float outer_fade = smoothstep(-0.30, 0.0, outside);
-        float wall_fade = max(top_fade, outer_fade);
+    // Wall-edge blend: perimeter walls (IDs 10..99) dissolve into the basin
+    // mist at their tops and exterior faces, and darken slightly at the outer
+    // base where stone meets water. Floors (mode 1) stay excluded (B.17);
+    // interior puzzle walls, blocks, lamps and the player are never faded.
+    if (uMode != 1 && uId >= 10.0 && uId < 100.0 && uWallFade > 0.0) {
+        float perimeter_mask = smoothstep(-0.75, -0.05, outside);
+        float fade_start = uWallTop - uWallFade;
+        float top_fade = smoothstep(fade_start, uWallTop, vWorldPos.y) * perimeter_mask;
+        float outer_fade = smoothstep(-0.35, 0.0, outside);
+        // Subtle damp-stone darkening near the water line on outer walls.
+        float base_damp = (1.0 - smoothstep(0.0, 0.35, vWorldPos.y)) * outer_fade;
+        color *= (1.0 - 0.45 * base_damp);
+        float wall_fade = clamp(max(top_fade, outer_fade * 0.92), 0.0, 1.0);
         color = mix(color, uMistColor, wall_fade);
     }
 

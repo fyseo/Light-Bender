@@ -5,8 +5,8 @@ uses shadow, rotation, bolt, and dash mechanics to cross five evolving rooms.
 
 Controls: WASD move, mouse aim, LMB bolt, RMB grab/slide (wheel rotates while
 holding), Space dash, P pause (Enter resumes/dismisses title), R restart room,
-N skip room, G god mode, F2 diagnostic overlay, F3 shadow-sense cue, F5 reload
-room and shaders, M mute audio, ESC quit.
+N skip room, G god mode, F2 diagnostic overlay, F3 shadow-sense cue, F4 backdrop
+fog toggle, F5 reload room and shaders, M mute audio, ESC quit.
 """
 from __future__ import annotations
 
@@ -25,10 +25,12 @@ from lightbender.engine.gl import hex_rgb, install_debug_callback
 from lightbender.engine.mesh import (
     SHADOW_BODY_EYE_OFFSETS,
     Mesh,
+    make_bolt_mesh,
     make_chamfered_box,
     make_floor,
     make_pillar,
     make_shadow_body,
+    make_shadow_cloak_pool,
 )
 from lightbender.engine.window import create_window
 from lightbender.engine.audio import Audio
@@ -72,7 +74,11 @@ AMBER = hex_rgb("#FFB35C")
 HOT = hex_rgb("#FF7A2F")
 SLATE = hex_rgb("#1B2430")
 SLATE_DARK = hex_rgb("#111722")
-CLOTH = hex_rgb("#2A3444")
+CLOTH = hex_rgb("#10141C")
+SHADOW_RIM = (0.10, 0.14, 0.20)
+EYE_GREY = hex_rgb("#C8D2DC")
+BOLT_CORE = hex_rgb("#9EE4F5")
+BOLT_TRAIL = hex_rgb("#1F2C3D")
 EXIT_CYAN = hex_rgb("#7DF9FF")
 
 
@@ -146,8 +152,11 @@ class App:
         self.debug_lines = DebugLines(4096) if HAS_DEBUG_DRAW else None
         self._grabbing = False
         self._bolt_flash = 0.0
+        self._dash_fizzle_flash = 0.0
+        self._dash_trail: list[tuple[float, float, float, float]] = []
 
         self.renderer.enable_lighting(self.room.bounds)
+        self._apply_room_backdrop()
         self._sync_lighting(force=True)
         self._build_shared_scene()
         self._build_room_scene()
@@ -165,9 +174,9 @@ class App:
         self.hud_ring_instance = Instance(
             self.hud_ring_mesh,
             glm.mat4(1.0),
-            CYAN,
-            emissive=2.2,
-            rim=CYAN,
+            EYE_GREY,
+            emissive=0.75,
+            rim=SHADOW_RIM,
             id=980.0,
         )
         self.hud_core_mesh = make_chamfered_box(0.12, 0.08, 0.08, 0.01)
@@ -182,27 +191,37 @@ class App:
             )
             for index in range(3)
         ]
+        self._shadow_body_mesh = make_shadow_body()
         self.player_mesh = Instance(
-            make_shadow_body(),
+            self._shadow_body_mesh,
             glm.mat4(1.0),
             CLOTH,
-            emissive=0.05,
-            rim=CYAN,
+            emissive=0.0,
+            rim=SHADOW_RIM,
             id=900.0,
         )
-        eye_mesh = make_pillar(0.022, 0.03, 6)
+        self.player_cloak_pool = Instance(
+            make_shadow_cloak_pool(),
+            glm.mat4(1.0),
+            CLOTH,
+            emissive=0.0,
+            rim=SHADOW_RIM,
+            id=904.0,
+        )
+        eye_mesh = make_pillar(0.020, 0.026, 6)
         self.player_eyes = [
             Instance(
                 eye_mesh,
                 glm.mat4(1.0),
-                CYAN,
-                emissive=2.6,
-                rim=CYAN,
+                EYE_GREY,
+                emissive=2.0,
+                rim=EYE_GREY,
                 id=901.0 + index,
             )
             for index in range(len(SHADOW_BODY_EYE_OFFSETS))
         ]
-        self.bolt_mesh = make_pillar(0.07, 0.16, 6)
+        self.bolt_mesh = make_bolt_mesh()
+        self.bolt_trail_mesh = make_pillar(0.052, 0.08, 6)
         # Every lamp shares one pole and one orb; only the transforms differ.
         self.lamp_pole_mesh = make_pillar(0.07, 2.2, 6)
         self.lamp_orb_mesh = make_pillar(0.22, 0.34, 8)
@@ -220,8 +239,10 @@ class App:
         self._room_meshes = []
 
         xmin, xmax, zmin, zmax = self.room.bounds
-        span_x = xmax - xmin + 2.0
-        span_z = zmax - zmin + 2.0
+        # Match room bounds cleanly so no black floor shelf protrudes past the
+        # perimeter walls into the surrounding basin water.
+        span_x = xmax - xmin
+        span_z = zmax - zmin
         center_x = (xmin + xmax) * 0.5
         center_z = (zmin + zmax) * 0.5
         self.floor = Instance(
@@ -304,15 +325,15 @@ class App:
         self.world = World(self.room)
         self._grabbing = False
         self._bolt_flash = 0.0
+        self._dash_fizzle_flash = 0.0
+        self._dash_trail.clear()
         self.room_card_time_left = config.ROOM_CARD_SECONDS
         self.renderer.screen_warn = 0.0
         self.renderer.hud_show = 0.0
         self.renderer.reticle = (0.0, 0.0)
         self.renderer.reticle_blocked = 0.0
         self.renderer.enable_lighting(self.room.bounds)
-        # Set per-room backdrop fog
-        b = self.room.backdrop
-        self.renderer.set_backdrop_fog(b.fog_start, b.fog_end, b.wall_fade)
+        self._apply_room_backdrop()
         self._sync_lighting(force=True)
         self._build_room_scene()
         self.camera.snap_to(self._focus())
@@ -343,6 +364,12 @@ class App:
             return
         self._advance_room()
 
+    def _apply_room_backdrop(self) -> None:
+        """Push the current room's backdrop fog and wall-top height to the renderer."""
+        b = self.room.backdrop
+        wall_top = max((w.h for w in self.room.walls), default=config.WALL_HEIGHT)
+        self.renderer.set_backdrop_fog(b.fog_start, b.fog_end, b.wall_fade, wall_top)
+
     # -- lighting ------------------------------------------------------------
     def _sync_lighting(self, force: bool = False) -> None:
         changed = self.world.lights_changed()
@@ -358,6 +385,8 @@ class App:
         self.world = World(self.room)
         self.world.player.meter.reset(config.EXPOSURE_RESPAWN)
         self._grabbing = False
+        self._dash_fizzle_flash = 0.0
+        self._dash_trail.clear()
         self.room_card_time_left = 0.0
         self.renderer.screen_warn = 0.0
         self.renderer.hud_show = 0.0
@@ -380,6 +409,13 @@ class App:
     def update(self, dt: float) -> None:
         self.time += dt
         self._bolt_flash = max(0.0, self._bolt_flash - dt * 2.0)
+        self._dash_fizzle_flash = max(0.0, self._dash_fizzle_flash - dt)
+        if self._dash_trail:
+            self._dash_trail = [
+                (tx, tz, tf, tlife - dt)
+                for tx, tz, tf, tlife in self._dash_trail
+                if tlife - dt > 0.0
+            ]
         if self.state.state is not GameState.VICTORY:
             self.room_card_time_left = max(0.0, self.room_card_time_left - dt)
         self.title_card_time_left = max(0.0, self.title_card_time_left - dt)
@@ -461,16 +497,26 @@ class App:
             move = glm.normalize(move)
 
         if self.input.pressed(glfw.KEY_SPACE):
-            direction = move if glm.length(move) > 0.1 else glm.vec3(
-                math.sin(player.facing), 0.0, math.cos(player.facing)
-            )
+            if glm.length(move) > 0.1:
+                direction = move
+            elif aim is not None and math.hypot(aim[0] - player.pos.x, aim[1] - player.pos.z) > 0.25:
+                direction = glm.normalize(
+                    glm.vec3(aim[0] - player.pos.x, 0.0, aim[1] - player.pos.z)
+                )
+            else:
+                direction = glm.vec3(math.sin(player.facing), 0.0, math.cos(player.facing))
             if try_dash(world, direction):
                 self.audio.play("dash")
+                self._dash_trail.append((float(player.pos.x), float(player.pos.z), float(player.facing), 0.24))
             else:
-                self._bolt_flash = 1.0
+                self._dash_fizzle_flash = 0.28
                 print("[dash] fizzle: no dark landing")
 
         dash_was_active = player.dash_left > 0.0
+        if dash_was_active:
+            self._dash_trail.append((float(player.pos.x), float(player.pos.z), float(player.facing), 0.20))
+            if len(self._dash_trail) > 6:
+                self._dash_trail = self._dash_trail[-6:]
         step_player(world, dt, move)
         if dash_was_active and player.dash_left <= 0.0:
             self.audio.play("land")
@@ -527,10 +573,11 @@ class App:
 
         fraction = player.meter.fraction
         danger = 1.0 - fraction
-        eye_color = glm.mix(glm.vec3(*CYAN), glm.vec3(*HOT), danger * 0.85)
+        fizzle = min(1.0, self._dash_fizzle_flash / 0.28)
+        eye_color = glm.mix(glm.vec3(*EYE_GREY), glm.vec3(*HOT), max(danger * 0.85, fizzle * 0.75))
         for eye in self.player_eyes:
             eye.color = tuple(eye_color)
-            eye.emissive = 2.2 + 1.6 * danger
+            eye.emissive = 1.9 + 1.5 * danger + 0.9 * fizzle
 
         screen_warn = max(0.0, 1.0 - fraction / 0.55)
         self.renderer.screen_warn = max(0.0, screen_warn * 0.5)
@@ -552,6 +599,11 @@ class App:
             print(
                 f"[render] shadow sense {'on' if self.renderer.sense_enabled else 'off'}"
             )
+        if self.input.pressed(glfw.KEY_F4):
+            self.renderer.backdrop_enabled = not self.renderer.backdrop_enabled
+            print(
+                f"[render] backdrop fog {'on' if self.renderer.backdrop_enabled else 'off'}"
+            )
         self._update_camera(dt)
         self.input.end_frame()
 
@@ -566,14 +618,33 @@ class App:
         world = self.world
         player = world.player
         self.renderer.sense_pos = glm.vec2(player.pos.x, player.pos.z)
-        player_xform = glm.translate(glm.mat4(1.0), player.pos) * glm.rotate(
-            player.facing, glm.vec3(0.0, 1.0, 0.0)
+        speed = math.hypot(float(player.velocity.x), float(player.velocity.z))
+        move_ratio = min(1.0, speed / max(config.MOVE_SPEED, 1e-4))
+        dashing = player.dash_left > 0.0
+        # Subtle low hover/breathe + forward lean while gliding; crouch/stretch on dash.
+        bob_y = 0.014 * math.sin(self.time * 3.1) * (1.0 - 0.5 * move_ratio)
+        lean = 0.28 if dashing else (0.12 * move_ratio)
+        stretch_z = 1.28 if dashing else (1.0 + 0.06 * move_ratio)
+        squash_y = 0.80 if dashing else 1.0
+        player_xform = (
+            glm.translate(glm.mat4(1.0), glm.vec3(player.pos.x, bob_y, player.pos.z))
+            * glm.rotate(player.facing, glm.vec3(0.0, 1.0, 0.0))
+            * glm.rotate(lean, glm.vec3(1.0, 0.0, 0.0))
+            * glm.scale(glm.mat4(1.0), glm.vec3(1.0, squash_y, stretch_z))
         )
         self.player_mesh.model = player_xform
         for eye, offset in zip(self.player_eyes, SHADOW_BODY_EYE_OFFSETS):
             eye.model = player_xform * glm.translate(
                 glm.mat4(1.0), glm.vec3(*offset)
             )
+        cloak_pulse = 1.0 + 0.05 * math.sin(self.time * 2.4)
+        cloak_scale_z = (1.55 if dashing else (1.0 + 0.22 * move_ratio)) * cloak_pulse
+        cloak_scale_x = (0.88 if dashing else 1.0) * cloak_pulse
+        self.player_cloak_pool.model = (
+            glm.translate(glm.mat4(1.0), glm.vec3(player.pos.x, 0.0, player.pos.z))
+            * glm.rotate(player.facing + 0.08 * math.sin(self.time * 1.7), glm.vec3(0.0, 1.0, 0.0))
+            * glm.scale(glm.mat4(1.0), glm.vec3(cloak_scale_x, 1.0, cloak_scale_z))
+        )
 
         for instance, block in zip(self.block_instances, world.blocks):
             instance.model = glm.translate(
@@ -590,7 +661,7 @@ class App:
                 orbit.emissive = 3.6 + 0.5 * math.sin(self.time * 2.2)
 
         pulse = 0.9 + 0.35 * math.sin(self.time * 2.6)
-        self.exit_disc.emissive = 1.1 + 0.5 * pulse + self._bolt_flash * 2.0
+        self.exit_disc.emissive = 1.1 + 0.5 * pulse
         self.exit_disc.color = EXIT_CYAN
 
     def render(self, alpha: float) -> None:
@@ -608,21 +679,61 @@ class App:
         hud_frame = self._build_hud_frame(width, height)
         self._sync_hud_geometry(hud_frame)
 
-        bolt_instances = [
-            Instance(
-                self.bolt_mesh,
-                glm.translate(
-                    glm.mat4(1.0),
-                    glm.vec3(bolt.pos.x, 0.02, bolt.pos.z),
-                ),
-                CYAN,
-                emissive=2.2,
-                rim=CYAN,
-                id=600.0 + bolt.id,
+        bolt_instances: list[Instance] = []
+        for bolt in self.world.bolts:
+            if not bolt.alive:
+                continue
+            vx, vz = float(bolt.vel.x), float(bolt.vel.z)
+            vmag = math.hypot(vx, vz)
+            yaw = math.atan2(vx, vz) if vmag > 1e-4 else 0.0
+            dx = vx / vmag if vmag > 1e-4 else 0.0
+            dz = vz / vmag if vmag > 1e-4 else 1.0
+            bolt_instances.append(
+                Instance(
+                    self.bolt_mesh,
+                    glm.translate(glm.mat4(1.0), glm.vec3(bolt.pos.x, 0.52, bolt.pos.z))
+                    * glm.rotate(yaw, glm.vec3(0.0, 1.0, 0.0)),
+                    BOLT_CORE,
+                    emissive=1.8,
+                    rim=CYAN,
+                    id=600.0 + bolt.id,
+                )
             )
-            for bolt in self.world.bolts
-            if bolt.alive
-        ]
+            # Three fading shadow-wisp trail segments behind each bolt.
+            for step in range(1, 4):
+                lag = step * 0.28
+                scale = max(0.35, 1.0 - step * 0.22)
+                bolt_instances.append(
+                    Instance(
+                        self.bolt_trail_mesh,
+                        glm.translate(
+                            glm.mat4(1.0),
+                            glm.vec3(bolt.pos.x - dx * lag, 0.50 - step * 0.04, bolt.pos.z - dz * lag),
+                        )
+                        * glm.scale(glm.mat4(1.0), glm.vec3(scale)),
+                        BOLT_TRAIL,
+                        emissive=0.45 * scale,
+                        rim=BOLT_CORE,
+                        id=650.0 + bolt.id * 4 + step,
+                    )
+                )
+
+        dash_ghosts: list[Instance] = []
+        for idx, (gx, gz, gface, glife) in enumerate(self._dash_trail):
+            t = max(0.0, min(1.0, glife / 0.24))
+            dash_ghosts.append(
+                Instance(
+                    self._shadow_body_mesh,
+                    glm.translate(glm.mat4(1.0), glm.vec3(gx, 0.0, gz))
+                    * glm.rotate(gface, glm.vec3(0.0, 1.0, 0.0))
+                    * glm.scale(glm.mat4(1.0), glm.vec3(0.85 * t + 0.15, 0.65 * t + 0.15, 1.15)),
+                    CLOTH,
+                    emissive=0.0,
+                    rim=SHADOW_RIM,
+                    id=910.0 + idx,
+                )
+            )
+
         instances = [
             self.floor,
             *self.wall_instances,
@@ -631,17 +742,14 @@ class App:
             *self.lamp_orbs,
             self.exit_disc,
             *bolt_instances,
+            *dash_ghosts,
+            self.player_cloak_pool,
             self.player_mesh,
             *self.player_eyes,
             *(
                 [self.hud_ring_instance]
                 if hud_frame.exposure_ring is not None
                 and hud_frame.exposure_ring.radius > 0.0
-                else []
-            ),
-            *(
-                self.hud_core_instances
-                if hud_frame.bolt_core is not None
                 else []
             ),
         ]
