@@ -280,8 +280,7 @@ These came out of reading the engine and building the probe. They are the
 
 - **[open]** Chapter/room count and whether Rooms 1–2 or 1–3 are the tutorial.
 - **[open]** Guard rules (§7) — confirm "light cone, no chase" before building.
-- **[open]** Audio: needs at least 10 design answers from the user; do not
-  iterate on the provisional pass before then.
+- **[resolved 2026-12-09]** Audio: design answers collected (see §12).
 - **[open]** HUD/lore: needs its own design discussion; current copy is
   placeholder.
 - **[open]** Do we accept lamp-sniping, or add a "lamps are armored / out of
@@ -475,3 +474,18 @@ full live visual playtest remains open.
   the volume readout is a bare integer. ESC closes the modal one layer at a
   time, and QUIT now opens a YES/NO confirmation strip instead of closing the
   window on the first click.
+- **2026-12-09 (Audio design locked)** — Collected 12 design answers from the user,
+  resolving the "10+ questions" gate. Key decisions:
+  * **Aesthetic:** Ethereal mystery — sparse, harmonic, otherworldly.
+  * **Diegetic/UI:** Hybrid — context-dependent (bolts/dash diegetic, menus abstract).
+  * **Music:** Room-specific themes (5 rooms) + title track + ending track.
+  * **Ambient:** Room-specific beds (water, wind, machinery per room).
+  * **Exposure coupling:** Low-pass filter + pitch shift as exposure drops; no heartbeat.
+  * **Bolt vs Shatter:** Differentiated by tail (bolt = electric crack decay; shatter = resonant glass ring).
+  * **Spatialization:** Reverb zones per room area + slight distance attenuation; mostly center.
+  * **Dynamic range:** Balanced — cues and ambient close in level.
+  * **Missing cues:** Only important/subtle (block slide, wall hit, exit pulse); no footsteps.
+  * **Format:** 48kHz stereo, no size limit; deterministic seed retained.
+  * **Accessibility:** Minimal visual (HUD exposure ring + bolt core diamonds); mute silences all.
+  * **Timbres:** No preference — synthesis driven by aesthetic.
+  Next: rewrite `tools/gen_audio.py` for 48kHz, room-specific ambiences/music, exposure-coupled synthesis, and reverb modeling.
