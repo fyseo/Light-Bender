@@ -294,168 +294,226 @@ def make_pillar(radius: float, height: float, sides: int = 8, color=(1.0, 1.0, 1
     return Mesh(verts, idx, name=f"prism_{sides}")
 
 
+# Kept for import compatibility; the robed shadow figure uses a glowing scarf
+# hem instead of eyes.
 SHADOW_BODY_EYE_OFFSETS: tuple[
     tuple[float, float, float], tuple[float, float, float]
-] = ((-0.055, 0.805, 0.135), (0.055, 0.805, 0.135))
+] = ()
 
 
 def make_shadow_body() -> Mesh:
-    """Build a low, crouched hooded shadow-body that merges with the floor.
+    """Build a smooth-normal, draped minimalist robed shadow figure (~0.78 u).
 
-    Stays below the 1.2 u wall height (~1.02 u crown) with a wider ragged cloak
-    hem sweeping along y=0 and a forward-leaning hood (+Z at facing 0).
+    A sleek, rounded hooded silhouette (not a sharp cone) with a flared lower
+    mantle hem that melts into the floor tendrils (`y = 0`), a gentle inward
+    waist/shoulder curve, and a softly rounded forward-leaning cowl (+Z).
+    Uses smooth shared vertex normals so Fresnel rim lighting flows organically.
     Base vertices remain inside the 0.35 u collision radius.
     """
-    vertices: list[tuple[float, ...]] = []
-    indices: list[int] = []
+    sides = 20
+    # Smooth S-curve profile: wide floor-kissing drape -> slim waist ->
+    # soft shoulder -> rounded hooded crown (no sharp cone spike).
+    profile = (
+        # (y, rx, rz_front, rz_back, z_center, ao)
+        # Broader, lower grounded silhouette (~0.62 u tall) so it rises
+        # organically out of the dark floor instead of looking like a thin peg.
+        (0.004, 0.320, 0.305, 0.325, -0.008, 0.12),  # wide floor-kissing hem
+        (0.085, 0.295, 0.280, 0.310, -0.010, 0.30),  # broad lower mantle
+        (0.200, 0.245, 0.235, 0.265, -0.004, 0.52),  # draped mid-cloak
+        (0.335, 0.205, 0.200, 0.220,  0.008, 0.72),  # broad hunched shoulders
+        (0.455, 0.158, 0.165, 0.168,  0.022, 0.86),  # low hood base
+        (0.550, 0.112, 0.125, 0.118,  0.028, 0.94),  # hood brow
+        (0.605, 0.058, 0.066, 0.064,  0.018, 0.98),  # rounded low crown
+    )
 
-    def emit_triangle(points, toward, shade: float, ao: float) -> None:
-        p0, p1, p2 = (np.asarray(point, dtype=np.float64) for point in points)
-        normal = np.cross(p1 - p0, p2 - p0)
-        if float(np.dot(normal, toward)) < 0.0:
-            p1, p2 = p2, p1
-            normal = -normal
-        normal = np.asarray(_normalise(normal), dtype=np.float64)
-        base = len(vertices)
-        for point in (p0, p1, p2):
-            vertices.append(
-                (
-                    float(point[0]), float(point[1]), float(point[2]),
-                    float(normal[0]), float(normal[1]), float(normal[2]),
-                    shade, shade, shade, max(0.0, min(1.0, ao)),
-                )
-            )
-        indices.extend((base, base + 1, base + 2))
-
-    def emit_quad(points, toward, shade: float, ao: float) -> None:
-        p0, p1, p2, p3 = points
-        emit_triangle((p0, p1, p2), toward, shade, ao)
-        emit_triangle((p0, p2, p3), toward, shade, ao)
-
-    # Low, wide tattered cloak skirt sweeping close to the floor (base_radius <= 0.34).
-    sides = 12
-    hem_y = (0.012, 0.042, 0.018, 0.008, 0.036, 0.014, 0.048, 0.012, 0.025, 0.008, 0.038, 0.016)
-    hem_r = (0.315, 0.336, 0.322, 0.305, 0.332, 0.312, 0.338, 0.308, 0.325, 0.302, 0.334, 0.316)
-    body_rings: list[list[tuple[float, float, float]]] = []
-    for layer in range(4):
-        ring: list[tuple[float, float, float]] = []
+    # Build grid of positions first so we can compute smooth per-vertex normals.
+    rings: list[list[np.ndarray]] = []
+    for y, rx, rz_f, rz_b, zc, _ao in profile:
+        ring: list[np.ndarray] = []
         for i in range(sides):
             angle = 2.0 * np.pi * i / sides
-            if layer == 0:
-                radius, y, z_shift = hem_r[i], hem_y[i], -0.010
-            elif layer == 1:
-                radius = 0.255 + (0.012 if i % 3 == 0 else 0.0)
-                y = 0.26 + 0.010 * (i % 2)
-                z_shift = 0.012
-            elif layer == 2:
-                radius = 0.220 + (0.010 if i % 4 == 1 else 0.0)
-                y = 0.52 + 0.012 * (i % 3)
-                z_shift = 0.035
-            else:
-                radius = 0.195 + (0.008 if i % 3 == 1 else 0.0)
-                y = 0.70 + 0.010 * (i % 2)
-                z_shift = 0.055
-            ring.append((radius * np.sin(angle), y, radius * np.cos(angle) + z_shift))
-        body_rings.append(ring)
+            sx = np.sin(angle)
+            cz = np.cos(angle)
+            rz = rz_f if cz >= 0.0 else rz_b
+            # Gentle organic drape wave at the hem
+            wave = 1.0 + (0.04 * np.sin(angle * 3.0) if y < 0.15 else 0.0)
+            ring.append(np.array([rx * sx * wave, y, zc + rz * cz * wave], dtype=np.float64))
+        rings.append(ring)
 
-    for layer in range(len(body_rings) - 1):
-        lower, upper = body_rings[layer], body_rings[layer + 1]
-        mid_y = (sum(point[1] for point in lower) + sum(point[1] for point in upper)) / (2 * sides)
-        shade = 0.28 + 0.24 * min(1.0, mid_y / 0.72)
-        ao = 0.16 + 0.72 * min(1.0, mid_y / 0.72)
+    crown = np.array([0.0, 0.625, 0.014], dtype=np.float64)
+
+    # Assemble indexed positions & accumulate smooth outward normals.
+    positions: list[np.ndarray] = []
+    aos: list[float] = []
+    for layer_idx, ring in enumerate(rings):
+        ao_val = profile[layer_idx][5]
+        for pt in ring:
+            positions.append(pt)
+            aos.append(ao_val)
+    crown_idx = len(positions)
+    positions.append(crown)
+    aos.append(1.0)
+
+    tris: list[tuple[int, int, int]] = []
+    for layer in range(len(rings) - 1):
+        r0 = layer * sides
+        r1 = (layer + 1) * sides
         for i in range(sides):
             j = (i + 1) % sides
-            p0, p1, p2, p3 = lower[i], lower[j], upper[j], upper[i]
-            centre_x = (p0[0] + p1[0] + p2[0] + p3[0]) * 0.25
-            centre_z = (p0[2] + p1[2] + p2[2] + p3[2]) * 0.25
-            facet_shade = shade * (0.92 + 0.05 * (i % 3))
-            emit_quad((p0, p1, p2, p3), (centre_x, 0.18, centre_z), facet_shade, ao)
+            p0, p1, p2, p3 = r0 + i, r0 + j, r1 + j, r1 + i
+            # Verify outward winding against radial direction
+            for a, b, c in ((p0, p1, p2), (p0, p2, p3)):
+                n = np.cross(positions[b] - positions[a], positions[c] - positions[a])
+                mid = (positions[a] + positions[b] + positions[c]) / 3.0
+                if float(np.dot(n, np.array([mid[0], 0.15, mid[2]]))) < 0.0:
+                    tris.append((a, c, b))
+                else:
+                    tris.append((a, b, c))
 
-    # Low, forward-leaning hood tucked below wall height (crown ~1.02 u).
-    hood_y = 0.800
-    hood_sides = 10
-    hood_rings: list[list[tuple[float, float, float]]] = []
-    for rx, ry, z in ((0.195, 0.215, 0.160), (0.175, 0.195, 0.055), (0.125, 0.145, -0.055), (0.062, 0.075, -0.140)):
-        ring = []
-        for i in range(hood_sides):
-            angle = 2.0 * np.pi * i / hood_sides
-            variation = 1.0 + (0.025 if i in (1, 4, 7) else -0.012 if i in (2, 6, 9) else 0.0)
-            ring.append((rx * variation * np.sin(angle), hood_y + ry * variation * np.cos(angle), z))
-        hood_rings.append(ring)
+    top_base = (len(rings) - 1) * sides
+    for i in range(sides):
+        j = (i + 1) % sides
+        a, b, c = top_base + i, top_base + j, crown_idx
+        n = np.cross(positions[b] - positions[a], positions[c] - positions[a])
+        if float(n[1]) < 0.0:
+            tris.append((a, c, b))
+        else:
+            tris.append((a, b, c))
 
-    for layer in range(len(hood_rings) - 1):
-        outer, inner = hood_rings[layer], hood_rings[layer + 1]
-        for i in range(hood_sides):
-            j = (i + 1) % hood_sides
-            p0, p1, p2, p3 = outer[i], outer[j], inner[j], inner[i]
-            centre = tuple(sum(point[k] for point in (p0, p1, p2, p3)) * 0.25 for k in range(3))
-            emit_quad((p0, p1, p2, p3), (centre[0], centre[1] - hood_y, centre[2] + 0.015), 0.50 + 0.025 * (i % 3), 0.72)
+    accum_n = [np.zeros(3, dtype=np.float64) for _ in positions]
+    for a, b, c in tris:
+        fn = np.cross(positions[b] - positions[a], positions[c] - positions[a])
+        accum_n[a] += fn
+        accum_n[b] += fn
+        accum_n[c] += fn
 
-    hood_tip = (0.0, hood_y - 0.02, -0.195)
-    last_ring = hood_rings[-1]
-    for i in range(hood_sides):
-        j = (i + 1) % hood_sides
-        p0, p1 = last_ring[i], last_ring[j]
-        centre = ((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1] + hood_tip[1]) / 3.0, (p0[2] + p1[2] + hood_tip[2]) / 3.0)
-        emit_triangle((p0, p1, hood_tip), (centre[0], centre[1] - hood_y, centre[2] + 0.015), 0.52, 0.74)
+    vertices: list[tuple[float, ...]] = []
+    for idx_v, pt in enumerate(positions):
+        n = _normalise(accum_n[idx_v])
+        vertices.append(
+            (
+                float(pt[0]), float(pt[1]), float(pt[2]),
+                float(n[0]), float(n[1]), float(n[2]),
+                1.0, 1.0, 1.0, float(aos[idx_v]),
+            )
+        )
 
-    outer_lip = hood_rings[0]
-    inner_front = []
-    inner_back = []
-    for i in range(hood_sides):
-        angle = 2.0 * np.pi * i / hood_sides
-        shape = 1.0 + (0.025 if i in (1, 4, 7) else -0.012 if i in (2, 6, 9) else 0.0)
-        inner_front.append((0.125 * shape * np.sin(angle), hood_y + 0.145 * shape * np.cos(angle), 0.160))
-        inner_back.append((0.118 * shape * np.sin(angle), hood_y + 0.138 * shape * np.cos(angle), 0.085))
-
-    for i in range(hood_sides):
-        j = (i + 1) % hood_sides
-        p0, p1, p2, p3 = outer_lip[i], outer_lip[j], inner_front[j], inner_front[i]
-        emit_quad((p0, p1, p2, p3), (0.0, 0.0, 1.0), 0.58 + 0.025 * (i % 2), 0.82)
-        q0, q1, q2, q3 = inner_front[i], inner_front[j], inner_back[j], inner_back[i]
-        centre_x = sum(point[0] for point in (q0, q1, q2, q3)) * 0.25
-        centre_y = sum(point[1] for point in (q0, q1, q2, q3)) * 0.25
-        emit_quad((q0, q1, q2, q3), (-centre_x, hood_y - centre_y, 0.02), 0.28, 0.45)
-
-    void_centre = (0.0, hood_y, 0.082)
-    for i in range(hood_sides):
-        j = (i + 1) % hood_sides
-        emit_triangle((void_centre, inner_back[i], inner_back[j]), (0.0, 0.0, 1.0), 0.22, 0.50)
-
+    indices: list[int] = []
+    for a, b, c in tris:
+        indices.extend((a, b, c))
     return Mesh(vertices, indices, name="shadow_body")
 
 
-def make_shadow_cloak_pool(sides: int = 16) -> Mesh:
-    """Build a low, ragged floor-hugging shadow cloak skirt around the player.
+def make_scarf_segment() -> Mesh:
+    """Build one weathered, notched/cut old-cape drape strip along -Z.
 
-    Visual-only mesh (never casts a shadow, RULES C.27) that blends the player's
-    hem into the surrounding dark floor like a drifting cloak pool.
+    Wider and thinner than a scarf, with a subtle V-cut/tattered trailing edge
+    so three layered strips form a cohesive old cape draped from the shoulders.
+    """
+    hw_f = 0.135
+    hw_b = 0.165
+    ht = 0.008
+    verts: list[tuple[float, ...]] = []
+    idx: list[int] = []
+
+    def add_tri(a, b, c, n) -> None:
+        va, vb, vc = (np.asarray(pt, dtype=np.float64) for pt in (a, b, c))
+        pts = [a, b, c]
+        if float(np.dot(np.cross(vb - va, vc - va), n)) < 0.0:
+            pts = [a, c, b]
+        base = len(verts)
+        for pt in pts:
+            verts.append((pt[0], pt[1], pt[2], n[0], n[1], n[2], 1.0, 1.0, 1.0, 0.85))
+        idx.extend((base, base + 1, base + 2))
+
+    # Front edge at z=+0.14; trailing notched/cut hem at z=-0.18 (with V-cut at z=-0.10)
+    fl = (-hw_f, ht, 0.14)
+    fr = (hw_f, ht, 0.14)
+    bl = (-hw_b, -ht, -0.18)
+    br = (hw_b, -ht, -0.18)
+    notch = (0.015, 0.0, -0.095)  # asymmetric tear/cut in the cape hem
+    # Top draped surface
+    n_up = (0.0, 0.96, -0.28)
+    add_tri(fl, fr, notch, n_up)
+    add_tri(fl, notch, bl, n_up)
+    add_tri(fr, br, notch, n_up)
+    # Underside so glancing angles stay solid
+    n_dn = (0.0, -0.96, 0.28)
+    add_tri(fl, notch, fr, n_dn)
+    add_tri(fl, bl, notch, n_dn)
+    add_tri(fr, notch, br, n_dn)
+    return Mesh(verts, idx, name="cape_panel")
+
+
+def make_shadow_shard() -> Mesh:
+    """Flat upward-facing floor wake ripple disc (`mode = 2`) for glide trails."""
+    return make_shadow_cloak_pool(sides=20, radius_scale=0.52, name="shadow_wake")
+
+
+def make_shadow_cloak_pool(
+    sides: int = 28, radius_scale: float = 1.0, name: str = "shadow_cloak_pool"
+) -> Mesh:
+    """Build an upward-facing (CCW +Y) floor-hugging shadow tendril mesh (`mode = 2`).
+
+    `ao` encodes radial weight (1.0 at centre -> 0.0 at outer edge) so
+    `geometry.frag` animates curling shadow tendrils & floor ripples in real time.
+    Visual only — never casts a shadow (RULES C.27).
     """
     vertices: list[tuple[float, ...]] = []
     indices: list[int] = []
-    centre = (0.0, 0.032, 0.0, 0.0, 1.0, 0.0, 0.28, 0.32, 0.40, 0.55)
-    vertices.append(centre)
-    for i in range(sides):
-        angle = 2.0 * np.pi * i / sides
-        # Deterministic ragged wisps; slightly longer in -Z (trailing behind cloak).
-        back_bias = 0.09 * max(0.0, -np.cos(angle))
-        wisp = 0.46 + 0.09 * (0.5 + 0.5 * np.sin(i * 2.7)) + back_bias
-        y = 0.012 + 0.010 * (i % 2)
-        shade = 0.16 + 0.06 * (i % 2)
-        vertices.append(
-            (
-                float(wisp * np.sin(angle)),
-                float(y),
-                float(wisp * np.cos(angle)),
-                0.0, 1.0, 0.0,
-                shade, shade * 1.08, shade * 1.22,
-                0.35,
+
+    ring_defs = (
+        (0.00, 0.014, 1.00),
+        (0.24 * radius_scale, 0.013, 0.74),
+        (0.42 * radius_scale, 0.012, 0.36),
+        (0.58 * radius_scale, 0.011, 0.00),
+    )
+
+    vertices.append((0.0, ring_defs[0][1], 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, ring_defs[0][2]))
+
+    ring_starts: list[int] = []
+    for r_base, y, radial_ao in ring_defs[1:]:
+        ring_starts.append(len(vertices))
+        for i in range(sides):
+            angle = 2.0 * np.pi * i / sides
+            sx = np.sin(angle)
+            cz = np.cos(angle)
+            trail = 1.0 + 0.22 * max(0.0, -cz)
+            r = r_base * trail
+            vertices.append(
+                (
+                    float(r * sx),
+                    float(y),
+                    float(r * cz),
+                    0.0, 1.0, 0.0,
+                    1.0, 1.0, 1.0,
+                    float(radial_ao),
+                )
             )
-        )
+
+    def push_up_tri(a: int, b: int, c: int) -> None:
+        pa = np.array(vertices[a][:3], dtype=np.float64)
+        pb = np.array(vertices[b][:3], dtype=np.float64)
+        pc = np.array(vertices[c][:3], dtype=np.float64)
+        if float(np.cross(pb - pa, pc - pa)[1]) < 0.0:
+            indices.extend((a, c, b))
+        else:
+            indices.extend((a, b, c))
+
+    r0 = ring_starts[0]
     for i in range(sides):
         j = (i + 1) % sides
-        indices.extend((0, 1 + j, 1 + i))
-    return Mesh(vertices, indices, name="shadow_cloak_pool")
+        push_up_tri(0, r0 + i, r0 + j)
+
+    for k in range(len(ring_starts) - 1):
+        a = ring_starts[k]
+        b = ring_starts[k + 1]
+        for i in range(sides):
+            j = (i + 1) % sides
+            push_up_tri(a + i, b + i, b + j)
+            push_up_tri(a + i, b + j, a + j)
+
+    return Mesh(vertices, indices, name=name)
 
 
 def make_bolt_mesh() -> Mesh:

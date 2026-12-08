@@ -16,6 +16,13 @@ float linear_depth(float d) {
     return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
 }
 
+bool isPlayerEntity(float id) {
+    // Exclude player cloak, scarf, tendrils, and wake (IDs 900..949) from
+    // harsh black wireframe/facet lines so the shadow figure blends smoothly
+    // with the floor and reads as organic living shadow, not an origami cone.
+    return (id >= 900.0 && id < 950.0);
+}
+
 void main() {
     vec2 texel = (1.0 / uResolution) * uThickness;
     float dC = linear_depth(texture(uDepth, vUV).r);
@@ -25,6 +32,7 @@ void main() {
 
     bool centerIsWall = (nC.a >= 10.0 && nC.a < 100.0);
     bool centerIsBackdrop = (dC >= uFar * 0.99);
+    bool centerIsPlayer = isPlayerEntity(nC.a);
     float mistSoften = clamp(uWallFade / 1.2, 0.0, 1.0);
 
     vec2 offsets[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
@@ -33,6 +41,10 @@ void main() {
         float dN = linear_depth(texture(uDepth, uv).r);
         vec4 nN = texture(uNormalId, uv);
         vec3 n1 = nN.xyz * 2.0 - 1.0;
+
+        if (centerIsPlayer || isPlayerEntity(nN.a)) {
+            continue;
+        }
 
         float rel = abs(dC - dN) / max(dC, 0.001);
         float depthEdge = smoothstep(0.012, 0.035, rel);

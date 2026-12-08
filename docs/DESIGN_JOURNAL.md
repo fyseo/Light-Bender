@@ -423,3 +423,20 @@ full live visual playtest remains open.
   shadow-bolt to an oriented mid-height shard with a 3-segment trail, and
   hardened dash (mid-path wall check, cursor-aimed standing dash, removed
   accidental exit-disc fizzle flash).
+- **2026-12-08 (Living Shadow Wisp redesign)** — Dropped the old hooded-cylinder
+  placeholder completely. Locked a Monument-Valley-inspired **living shadow
+  wisp**: a low (~0.68 u) swept-back shadow crest emerging from a soft,
+  edge-free shader-driven **living cloak aura** (`mode = 2`) that pulses in idle
+  and stretches behind movement/dash. Fixed the root cause of the player not
+  blending into darkness (shadow-sense was applying 100% blue-grey lift at
+  `sense_dist == 0` on the player itself). Made the ultra-thin exposure ring
+  fade out completely at 100% exposure for zero UI clutter in safe shadow.
+- **2026-12-08 (12-point player design locked & built)** — Replaced the wisp
+  blob with a minimalist *Monument Valley* / *Journey* robed shadow (~0.84 u
+  tall, no eyes): crisp 8-sided cloak, 5-segment physics trailing scarf with a
+  pale ash-silver glowing edge, 8 low drifting shadow shards (rising burning
+  embers in light), and real-time shader-animated curling floor tendrils
+  (`mode = 2`). Added dedicated ink & burn shader (`mode = 3`) so the core
+  stays matte black ink in light while edges/hem sear hot amber-white. Idle
+  settles into the floor after 0.45 s; crest points toward cursor aim; dash
+  collapses into a flat shadow streak; exposure ring stays hidden above 88%.

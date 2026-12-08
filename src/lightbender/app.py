@@ -23,14 +23,15 @@ from lightbender.core.input import Input
 from lightbender.engine.camera import Camera
 from lightbender.engine.gl import hex_rgb, install_debug_callback
 from lightbender.engine.mesh import (
-    SHADOW_BODY_EYE_OFFSETS,
     Mesh,
     make_bolt_mesh,
     make_chamfered_box,
     make_floor,
     make_pillar,
+    make_scarf_segment,
     make_shadow_body,
     make_shadow_cloak_pool,
+    make_shadow_shard,
 )
 from lightbender.engine.window import create_window
 from lightbender.engine.audio import Audio
@@ -74,9 +75,10 @@ AMBER = hex_rgb("#FFB35C")
 HOT = hex_rgb("#FF7A2F")
 SLATE = hex_rgb("#1B2430")
 SLATE_DARK = hex_rgb("#111722")
-CLOTH = hex_rgb("#10141C")
-SHADOW_RIM = (0.10, 0.14, 0.20)
-EYE_GREY = hex_rgb("#C8D2DC")
+CLOTH = hex_rgb("#05070B")
+ASH_SILVER = hex_rgb("#D4DCE6")
+SHADOW_RIM = ASH_SILVER
+EYE_GREY = ASH_SILVER
 BOLT_CORE = hex_rgb("#9EE4F5")
 BOLT_TRAIL = hex_rgb("#1F2C3D")
 EXIT_CYAN = hex_rgb("#7DF9FF")
@@ -85,7 +87,8 @@ EXIT_CYAN = hex_rgb("#7DF9FF")
 def _make_hud_ring_mesh(segments: int = 64) -> Mesh:
     vertices: list[tuple[float, ...]] = []
     indices: list[int] = []
-    inner_radius = 1.0 - EXPOSURE_RING_WIDTH / EXPOSURE_RING_MAX_RADIUS
+    # Ultra-thin Monument Valley ring silhouette.
+    inner_radius = 1.0 - (EXPOSURE_RING_WIDTH * 0.65) / EXPOSURE_RING_MAX_RADIUS
     for index in range(segments):
         angle = math.tau * index / segments
         cosine, sine = math.cos(angle), math.sin(angle)
@@ -154,6 +157,14 @@ class App:
         self._bolt_flash = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail: list[tuple[float, float, float, float]] = []
+        self._idle_time = 0.0
+        self._aim_facing = 0.0
+        self._player_lit = False
+        # 5-segment physics trailing scarf chain: list of [x, y, z]
+        self._scarf_nodes: list[list[float]] = []
+        # Brief fading floor-wake ripples behind movement: (x, z, yaw, life)
+        self._move_wake: list[tuple[float, float, float, float]] = []
+        self._wake_accum = 0.0
 
         self.renderer.enable_lighting(self.room.bounds)
         self._apply_room_backdrop()
@@ -197,29 +208,37 @@ class App:
             glm.mat4(1.0),
             CLOTH,
             emissive=0.0,
-            rim=SHADOW_RIM,
+            rim=ASH_SILVER,
             id=900.0,
+            mode=3,
         )
         self.player_cloak_pool = Instance(
             make_shadow_cloak_pool(),
             glm.mat4(1.0),
             CLOTH,
             emissive=0.0,
-            rim=SHADOW_RIM,
+            rim=ASH_SILVER,
             id=904.0,
+            mode=2,
         )
-        eye_mesh = make_pillar(0.020, 0.026, 6)
-        self.player_eyes = [
+        # 3-tier tattered old cape draped from shoulders to floor hem.
+        self._scarf_mesh = make_scarf_segment()
+        self.player_scarf = [
             Instance(
-                eye_mesh,
+                self._scarf_mesh,
                 glm.mat4(1.0),
-                EYE_GREY,
-                emissive=2.0,
-                rim=EYE_GREY,
-                id=901.0 + index,
+                CLOTH,
+                emissive=0.0 if index == 0 else (0.18 if index == 1 else 0.42),
+                rim=ASH_SILVER,
+                id=905.0,
+                mode=3,
             )
-            for index in range(len(SHADOW_BODY_EYE_OFFSETS))
+            for index in range(3)
         ]
+        # Flat floor-hugging wake ripple mesh (no floating mid-air shards).
+        self._shard_mesh = make_shadow_shard()
+        self.player_shards: list[Instance] = []
+        self.player_eyes: list[Instance] = []
         self.bolt_mesh = make_bolt_mesh()
         self.bolt_trail_mesh = make_pillar(0.052, 0.08, 6)
         # Every lamp shares one pole and one orb; only the transforms differ.
@@ -327,6 +346,9 @@ class App:
         self._bolt_flash = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
+        self._move_wake.clear()
+        self._scarf_nodes.clear()
+        self._idle_time = 0.0
         self.room_card_time_left = config.ROOM_CARD_SECONDS
         self.renderer.screen_warn = 0.0
         self.renderer.hud_show = 0.0
@@ -387,6 +409,9 @@ class App:
         self._grabbing = False
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
+        self._move_wake.clear()
+        self._scarf_nodes.clear()
+        self._idle_time = 0.0
         self.room_card_time_left = 0.0
         self.renderer.screen_warn = 0.0
         self.renderer.hud_show = 0.0
@@ -415,6 +440,12 @@ class App:
                 (tx, tz, tf, tlife - dt)
                 for tx, tz, tf, tlife in self._dash_trail
                 if tlife - dt > 0.0
+            ]
+        if self._move_wake:
+            self._move_wake = [
+                (wx, wz, wyaw, wlife - dt)
+                for wx, wz, wyaw, wlife in self._move_wake
+                if wlife - dt > 0.0
             ]
         if self.state.state is not GameState.VICTORY:
             self.room_card_time_left = max(0.0, self.room_card_time_left - dt)
@@ -571,13 +602,74 @@ class App:
         elif player.meter.update(dt, lit=lit):
             self._bleach()
 
+        self._player_lit = bool(lit)
         fraction = player.meter.fraction
         danger = 1.0 - fraction
         fizzle = min(1.0, self._dash_fizzle_flash / 0.28)
-        eye_color = glm.mix(glm.vec3(*EYE_GREY), glm.vec3(*HOT), max(danger * 0.85, fizzle * 0.75))
-        for eye in self.player_eyes:
-            eye.color = tuple(eye_color)
-            eye.emissive = 1.9 + 1.5 * danger + 0.9 * fizzle
+        self.renderer.player_danger = danger
+        self.renderer.player_lit = 1.0 if lit else 0.0
+
+        # Aim-tracking crest orientation (leans toward cursor while scarf trails movement).
+        if aim is not None and math.hypot(aim[0] - player.pos.x, aim[1] - player.pos.z) > 0.2:
+            self._aim_facing = math.atan2(aim[0] - player.pos.x, aim[1] - player.pos.z)
+        else:
+            self._aim_facing = float(player.facing)
+
+        # Idle timer (sinks smoothly into the floor after ~0.45 s still in shadow).
+        spd = math.hypot(float(player.velocity.x), float(player.velocity.z))
+        if spd < 0.15 and player.dash_left <= 0.0 and not lit:
+            self._idle_time = min(2.0, self._idle_time + dt)
+        else:
+            self._idle_time = max(0.0, self._idle_time - dt * 4.5)
+
+        # Subtle movement wake wisps trailing behind glide.
+        if spd > 1.8 and player.dash_left <= 0.0:
+            self._wake_accum += dt * spd
+            if self._wake_accum >= 1.55:
+                self._wake_accum = 0.0
+                self._move_wake.append(
+                    (float(player.pos.x), float(player.pos.z), float(player.facing), 0.22)
+                )
+                if len(self._move_wake) > 4:
+                    self._move_wake = self._move_wake[-4:]
+        else:
+            self._wake_accum = 0.0
+
+        # Update 5-segment trailing scarf physics chain.
+        px, pz = float(player.pos.x), float(player.pos.z)
+        collar_x = px - math.sin(self._aim_facing) * 0.08
+        collar_z = pz - math.cos(self._aim_facing) * 0.08
+        sink = max(0.0, min(1.0, (self._idle_time - 0.45) / 0.65))
+        collar_y = (0.12 if player.dash_left > 0.0 else (0.36 - 0.08 * sink))
+        if len(self._scarf_nodes) != 3:
+            self._scarf_nodes = [
+                [collar_x - math.sin(player.facing) * (0.16 * (i + 1)), max(0.03, collar_y - 0.11 * i), collar_z - math.cos(player.facing) * (0.16 * (i + 1))]
+                for i in range(3)
+            ]
+        else:
+            seg_len = 0.16
+            prev_x, prev_y, prev_z = collar_x, collar_y, collar_z
+            for idx, node in enumerate(self._scarf_nodes):
+                sway_a = self.time * 1.6 - idx * 0.7
+                drift_x = math.cos(self._aim_facing) * math.sin(sway_a) * (0.010 + 0.008 * idx)
+                drift_z = -math.sin(self._aim_facing) * math.sin(sway_a) * (0.010 + 0.008 * idx)
+                rest_x = prev_x - math.sin(player.facing) * seg_len + drift_x
+                rest_z = prev_z - math.cos(player.facing) * seg_len + drift_z
+                target_y = max(0.025, prev_y - 0.105 + 0.010 * math.cos(sway_a))
+                dx = node[0] - prev_x
+                dz = node[2] - prev_z
+                dist = math.hypot(dx, dz)
+                if dist > 1e-4:
+                    pull_x = prev_x + (dx / dist) * seg_len
+                    pull_z = prev_z + (dz / dist) * seg_len
+                else:
+                    pull_x, pull_z = rest_x, rest_z
+                blend = 0.24 if spd < 0.2 else 0.10
+                nx = pull_x * (1.0 - blend) + rest_x * blend
+                nz = pull_z * (1.0 - blend) + rest_z * blend
+                ny = node[1] + (target_y - node[1]) * min(1.0, dt * 10.0)
+                node[0], node[1], node[2] = nx, ny, nz
+                prev_x, prev_y, prev_z = nx, ny, nz
 
         screen_warn = max(0.0, 1.0 - fraction / 0.55)
         self.renderer.screen_warn = max(0.0, screen_warn * 0.5)
@@ -621,30 +713,79 @@ class App:
         speed = math.hypot(float(player.velocity.x), float(player.velocity.z))
         move_ratio = min(1.0, speed / max(config.MOVE_SPEED, 1e-4))
         dashing = player.dash_left > 0.0
-        # Subtle low hover/breathe + forward lean while gliding; crouch/stretch on dash.
-        bob_y = 0.014 * math.sin(self.time * 3.1) * (1.0 - 0.5 * move_ratio)
-        lean = 0.28 if dashing else (0.12 * move_ratio)
-        stretch_z = 1.28 if dashing else (1.0 + 0.06 * move_ratio)
-        squash_y = 0.80 if dashing else 1.0
+        sink = max(0.0, min(1.0, (self._idle_time - 0.45) / 0.65))
+        # Physical exposure shrink (works in darkness too without fake burning).
+        exp_scale = 0.76 + 0.24 * float(player.meter.fraction)
+        bob_y = 0.008 * math.sin(self.time * 2.2) * (1.0 - sink) * (1.0 - move_ratio)
+        lean = 0.42 if dashing else (0.14 * move_ratio)
+        stretch_z = (2.05 if dashing else (1.0 + 0.08 * move_ratio)) * exp_scale
+        squash_y = (0.24 if dashing else (1.0 - 0.26 * sink)) * exp_scale
+        width_x = (0.72 if dashing else (1.0 + 0.08 * sink)) * exp_scale
+        body_yaw = float(player.facing) if dashing else self._aim_facing
         player_xform = (
             glm.translate(glm.mat4(1.0), glm.vec3(player.pos.x, bob_y, player.pos.z))
-            * glm.rotate(player.facing, glm.vec3(0.0, 1.0, 0.0))
+            * glm.rotate(body_yaw, glm.vec3(0.0, 1.0, 0.0))
             * glm.rotate(lean, glm.vec3(1.0, 0.0, 0.0))
-            * glm.scale(glm.mat4(1.0), glm.vec3(1.0, squash_y, stretch_z))
+            * glm.scale(glm.mat4(1.0), glm.vec3(width_x, squash_y, stretch_z))
         )
         self.player_mesh.model = player_xform
-        for eye, offset in zip(self.player_eyes, SHADOW_BODY_EYE_OFFSETS):
-            eye.model = player_xform * glm.translate(
-                glm.mat4(1.0), glm.vec3(*offset)
-            )
-        cloak_pulse = 1.0 + 0.05 * math.sin(self.time * 2.4)
-        cloak_scale_z = (1.55 if dashing else (1.0 + 0.22 * move_ratio)) * cloak_pulse
-        cloak_scale_x = (0.88 if dashing else 1.0) * cloak_pulse
+
+        # Tight, restrained floor shadow hugging the base.
+        cloak_pulse = 1.0 + 0.04 * math.sin(self.time * 1.8)
+        cloak_scale_z = (1.75 if dashing else (1.0 + 0.22 * move_ratio + 0.08 * sink)) * cloak_pulse * exp_scale
+        cloak_scale_x = (0.72 if dashing else (1.0 + 0.08 * sink)) * cloak_pulse * exp_scale
+        trail_shift = -(0.22 if dashing else (0.10 * move_ratio))
+        shift_x = math.sin(player.facing) * trail_shift
+        shift_z = math.cos(player.facing) * trail_shift
+        self.player_cloak_pool.emissive = 1.0
         self.player_cloak_pool.model = (
-            glm.translate(glm.mat4(1.0), glm.vec3(player.pos.x, 0.0, player.pos.z))
-            * glm.rotate(player.facing + 0.08 * math.sin(self.time * 1.7), glm.vec3(0.0, 1.0, 0.0))
+            glm.translate(glm.mat4(1.0), glm.vec3(player.pos.x + shift_x, 0.0, player.pos.z + shift_z))
+            * glm.rotate(player.facing, glm.vec3(0.0, 1.0, 0.0))
             * glm.scale(glm.mat4(1.0), glm.vec3(cloak_scale_x, 1.0, cloak_scale_z))
         )
+
+        # Position the 3 weathered, notched cape panels draping down behind shoulders.
+        px, pz = float(player.pos.x), float(player.pos.z)
+        prev_x, prev_z = px, pz
+        for idx, (seg_inst, node) in enumerate(zip(self.player_scarf, self._scarf_nodes)):
+            nx, ny, nz = node
+            seg_yaw = math.atan2(prev_x - nx, prev_z - nz)
+            t = idx / max(1, len(self.player_scarf) - 1)
+            seg_w = (1.0 + 0.25 * t) * (0.75 if dashing else 1.0) * exp_scale
+            seg_l = (1.35 if dashing else (1.0 + 0.14 * move_ratio)) * exp_scale
+            seg_inst.model = (
+                glm.translate(glm.mat4(1.0), glm.vec3(nx, ny * exp_scale, nz))
+                * glm.rotate(seg_yaw, glm.vec3(0.0, 1.0, 0.0))
+                * glm.scale(glm.mat4(1.0), glm.vec3(seg_w, 1.0, seg_l))
+            )
+            prev_x, prev_z = nx, nz
+
+        # Orbiting/streaming shadow shards (become rising hot embers when lit).
+        for idx, shard in enumerate(self.player_shards):
+            phase = self.time * (1.8 + 0.25 * (idx % 3)) + idx * (math.tau / len(self.player_shards))
+            if self._player_lit:
+                # Rising burning ash/embers lifting off the searing hem in light.
+                cycle = (self.time * (1.4 + 0.2 * (idx % 4)) + idx * 0.37) % 1.0
+                r = 0.26 + 0.28 * cycle
+                sx = px + math.cos(phase) * r
+                sz = pz + math.sin(phase) * r
+                sy = 0.06 + 0.72 * cycle
+                sc = max(0.25, 1.0 - cycle * 0.75)
+                shard.emissive = 1.35 * (1.0 - cycle * 0.5)
+            else:
+                # Low drifting shadow shards orbiting hem and streaming behind motion.
+                orbit_r = 0.44 + 0.14 * math.sin(phase * 1.5)
+                trail_lag = (0.55 if dashing else 0.32 * move_ratio) * (0.4 + 0.6 * (idx / len(self.player_shards)))
+                sx = px + math.cos(phase) * orbit_r - math.sin(player.facing) * trail_lag
+                sz = pz + math.sin(phase) * orbit_r - math.cos(player.facing) * trail_lag
+                sy = 0.045 + 0.055 * (0.5 + 0.5 * math.sin(phase * 2.1))
+                sc = 0.75 + 0.35 * (idx % 2)
+                shard.emissive = 0.20 + 0.16 * (0.5 + 0.5 * math.sin(phase))
+            shard.model = (
+                glm.translate(glm.mat4(1.0), glm.vec3(sx, sy, sz))
+                * glm.rotate(player.facing + phase * 0.5, glm.vec3(0.0, 1.0, 0.0))
+                * glm.scale(glm.mat4(1.0), glm.vec3(sc))
+            )
 
         for instance, block in zip(self.block_instances, world.blocks):
             instance.model = glm.translate(
@@ -726,11 +867,30 @@ class App:
                     self._shadow_body_mesh,
                     glm.translate(glm.mat4(1.0), glm.vec3(gx, 0.0, gz))
                     * glm.rotate(gface, glm.vec3(0.0, 1.0, 0.0))
-                    * glm.scale(glm.mat4(1.0), glm.vec3(0.85 * t + 0.15, 0.65 * t + 0.15, 1.15)),
+                    * glm.scale(glm.mat4(1.0), glm.vec3(0.65 * t + 0.15, 0.20 * t + 0.08, 1.75)),
                     CLOTH,
-                    emissive=0.0,
-                    rim=SHADOW_RIM,
+                    emissive=0.22 * t,
+                    rim=ASH_SILVER,
                     id=910.0 + idx,
+                    mode=3,
+                )
+            )
+
+        wake_instances: list[Instance] = []
+        for idx, (wx, wz, wyaw, wlife) in enumerate(self._move_wake):
+            t = max(0.0, min(1.0, wlife / 0.22))
+            grow = 0.45 + 0.30 * (1.0 - t)
+            wake_instances.append(
+                Instance(
+                    self._shard_mesh,
+                    glm.translate(glm.mat4(1.0), glm.vec3(wx, 0.0, wz))
+                    * glm.rotate(wyaw, glm.vec3(0.0, 1.0, 0.0))
+                    * glm.scale(glm.mat4(1.0), glm.vec3(grow, 1.0, grow * 1.15)),
+                    CLOTH,
+                    emissive=0.35 * t,
+                    rim=ASH_SILVER,
+                    id=935.0 + idx,
+                    mode=2,
                 )
             )
 
@@ -742,14 +902,20 @@ class App:
             *self.lamp_orbs,
             self.exit_disc,
             *bolt_instances,
+            *wake_instances,
             *dash_ghosts,
             self.player_cloak_pool,
+            *self.player_shards,
+            *self.player_scarf,
             self.player_mesh,
-            *self.player_eyes,
             *(
                 [self.hud_ring_instance]
                 if hud_frame.exposure_ring is not None
                 and hud_frame.exposure_ring.radius > 0.0
+                and (
+                    hud_frame.exposure_ring.exposure_fraction < 0.88
+                    or self._dash_fizzle_flash > 0.0
+                )
                 else []
             ),
         ]
@@ -876,10 +1042,15 @@ class App:
     def _sync_hud_geometry(self, hud_frame) -> None:
         ring = hud_frame.exposure_ring
         if ring is not None:
+            danger = 1.0 - ring.exposure_fraction
+            ring_col = glm.mix(glm.vec3(*EYE_GREY), glm.vec3(*HOT), danger * 0.90)
             self.hud_ring_instance.model = glm.translate(
-                glm.mat4(1.0), glm.vec3(ring.center_xz[0], 0.035, ring.center_xz[1])
+                glm.mat4(1.0), glm.vec3(ring.center_xz[0], 0.026, ring.center_xz[1])
             ) * glm.scale(glm.mat4(1.0), glm.vec3(ring.radius, 1.0, ring.radius))
-            self.hud_ring_instance.color = tuple(ring.color)
+            self.hud_ring_instance.color = tuple(ring_col)
+            # Smoothly fade ring brightness in as exposure drops below 100%.
+            fade = min(1.0, danger / 0.08)
+            self.hud_ring_instance.emissive = (0.45 + 0.85 * danger) * fade
 
         core = hud_frame.bolt_core
         if core is not None:

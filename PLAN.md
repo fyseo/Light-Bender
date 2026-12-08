@@ -442,15 +442,21 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   until every core detail feels right—the player silhouette & cloak feel, fog &
   map-edge blending, controls (bolt, dash, grab), and basic UI—before designing
   or tuning further levels.
-- **Player:** an abstract hooded shadow-body, not a humanoid character. No legs;
-  **low and one with the shadow** (crown ~1.02 u, crouched below the 1.2 u wall
-  height instead of towering over walls), blending into dark cloth (`#10141C`,
-  zero cloth emissive) with a wider tattered hem and a floor-hugging **shadow
-  cloak pool** around the base that breathes and stretches with movement/dash.
-  Two faint **light-grey** (`#C8D2DC`) eyes under the forward hood (+Z) shift
-  toward hot amber/orange as exposure drops. No floating cyan cubes/crown above
-  the hood. Base footprint <= the 0.35 u collision radius; the player still
-  never casts a shadow (C.27).
+- **Player (locked 12-point design 2026-12-08 — Monument Valley / Journey Robed Shadow):**
+  Minimalist, sharp 8-sided conical robed figure (~0.84 u tall, clearly below
+  the 1.2 u walls) with **no eyes**: focal point is a **5-segment detached
+  physics-simulated flowing scarf** whose tip glows delicate **pale ash-silver**
+  (`#D4DCE6`), paired with **8 drifting low shadow shards** and **real-time
+  shader-animated curling shadow tendrils** (`mode = 2`, ID 904) on the floor.
+  Dedicated **ink & burn shader** (`mode = 3`): core stays pure matte black ink
+  (`#05070B`) even in bright light (never shading like a grey rock), while
+  edges, hem, and scarf sear hot amber-white with flickering burn noise and
+  rising embers when exposed. Crest leans toward mouse aim while scarf/shards
+  trail movement with brief floor wake ripples; settles lower into the floor
+  after 0.45 s idle in shadow; collapses into a razor-thin flat shadow streak
+  during dash. Ultra-minimal UI: exposure ring stays hidden above 88% exposure
+  and fades in subtly alongside the burn effect below 88%. Base footprint
+  <= 0.35 u; never casts a shadow (C.27).
   *First pass built 2026-12-01: `engine/mesh.py::make_shadow_body()`, 576 verts /
   192 tris, base radius 0.296 u, eye anchors at `SHADOW_BODY_EYE_OFFSETS`. Two
   small emissive eye instances carry the cyan→hot shift; the cloth stays `CLOTH`.*
@@ -885,3 +891,42 @@ entries.
   - Floor mesh now matches `room.bounds` exactly (no 1 u shelf sticking out past perimeter walls), with perimeter grid fade in `geometry.frag` (shadowed floor remains strictly black, B.17) and a soft mist hug along `sdf ∈ [0, 2.2]` in `backdrop.frag`.
 - Validation: `python3 -m compileall -q src/lightbender tools` -> clean; `shadow_volume`, `exposure`, `state`, `level`, and `test_demo_qa` (8 non-PyGLM tests) pass; live OpenGL `main.py --selftest`, `mesh.py`, and `verbs.py` self-tests to run on user GPU machine.
 - Next: Extract zip, run `python main.py --selftest` and live-test Room 1 feel (player cloak/height, map edges, bolt visuals, dash responsiveness, basic UI); commit once satisfied. Blocked by nothing.
+
+### Handoff — Living Shadow Wisp redesign + minimal fade-in UI — 2026-12-08
+- Status: complete (headless geometry & QA checks; live visual review pending on user machine)
+- Result: Replaced the old hooded cylinder with a minimalist Monument-Valley-style **living shadow wisp** (~0.68 u swept-back crest + soft shader-driven living cloak aura on the floor, `mode = 2`), fixed the shadow-sense wash bug that was lighting up the player at `sense_dist == 0`, excluded the cloak pool (ID 904) from hard edge outlines in `edge.frag`, and made the ultra-thin exposure ring stay hidden at 100% exposure (fading in only when exposed or spending energy).
+- Files / git: `src/lightbender/engine/mesh.py`, `src/lightbender/app.py`, `shaders/core/{geometry,edge}.frag`, `PLAN.md`, `docs/DESIGN_JOURNAL.md`, `DIARY.md`; delivered as patch zip for user workspace.
+- Notes:
+  - `geometry.frag` now excludes player IDs `900..939` from shadow-sense so the pure-dark core (`#07090F`) genuinely merges into darkness, with a subtle Fresnel rim on ID 900 and a smooth radial living-cloak aura in `mode == 2` (`vAO` 1.0→0.0).
+  - `edge.frag` skips ID 904 so the floor-level cloak pool stays soft and organic with no cartoon outline.
+  - Exposure ring is omitted when `exposure_fraction >= 0.995` (zero UI clutter in safe shadow) and fades in smoothly with warm color shift as exposure drops.
+- Validation: `compileall`, `SHADOW_BODY_OK`, `CLOAK_POOL_OK`, `shadow_volume`, `exposure`, `state`, and `test_demo_qa` (8 non-PyGLM tests) pass; live OpenGL check on user GPU machine pending.
+- Next: Extract zip, verify `python main.py --selftest` and live Room 1 visual feel of the living shadow wisp & minimal UI, then commit. Blocked by nothing.
+
+### Handoff — Robed Shadow Figure + Ink/Burn Shader + Flowing Scarf — 2026-12-08
+- Status: complete (headless geometry & QA checks; live visual review pending on user machine)
+- Result: Built the locked 12-point *Monument Valley* / *Journey* player redesign: slim 0.84 u conical robed figure (no eyes), 5-segment physics trailing scarf with glowing pale ash-silver tip, 8 orbiting/streaming shadow shards (converting to rising burning embers in lethal light), real-time shader-animated curling floor tendrils (`mode = 2`), dedicated pure-ink & searing-burn shader (`mode = 3`, fixing the solid-blob-in-light look), aim-pointing crest, idle settle-into-floor, movement wake wisps, flat shadow-streak dash, and ultra-minimal exposure ring (hidden above 88%).
+- Files / git: `shaders/core/{geometry,edge}.frag`, `src/lightbender/render/renderer.py`, `src/lightbender/engine/mesh.py`, `src/lightbender/app.py`, `PLAN.md`, `docs/DESIGN_JOURNAL.md`, `DIARY.md`; delivered as patch zip for user workspace.
+- Notes:
+  - `renderer.py` now uploads `uTime` and `uPlayerDanger` to `sh_geometry` to drive real-time curling tendrils (`mode = 2`) and flickering edge burn (`mode = 3`).
+  - `edge.frag` skips soft player FX IDs (`904`, `920..949`) while preserving crisp architectural outlines on the robed body (`900`) and scarf (`905..909`).
+  - `SHADOW_BODY_EYE_OFFSETS` kept as empty tuple for import compatibility; eyes removed in favor of the pale-silver scarf edge.
+- Validation: `compileall`, `SHADOW_BODY_OK` (`base_r=0.340`, `max_y=0.840`), `SCARF_OK`, `SHARD_OK`, `CLOAK_POOL_OK`, `shadow_volume`, `exposure`, `state`, and `test_demo_qa` (8 non-PyGLM tests) pass; live GPU check pending.
+- Next: Extract zip, run `python main.py --selftest` and live Room 1 check (test idle settle, glide, turning scarf curve, stepping into amber light for burn/embers, and streak dash), then commit. Blocked by nothing.
+
+### Handoff — Player visual fix: ground-blended ink, fixed cloak winding, & burn-dissolve — 2026-12-08
+- Status: complete (verified via 4-state software ACES/gamma raster preview + headless checks)
+- Result: Fixed all five visual defects identified from the user's screenshot: (1) fixed inverted clockwise backface-culled winding on `make_shadow_cloak_pool()` so the animated floor shadow tendrils & ripples actually render; (2) calibrated `geometry.frag` Mode 2 & Mode 3 linear brightness for ACES + 2.2 gamma (`0.0008..0.025` instead of `0.14`) so the player is true dark ink melting into the floor (`ground_blend` at `y=0..0.24`), not bright grey; (3) rebuilt `make_shadow_body()` with smooth normals and a rounded draped mantle silhouette (no sharp cone or facet wireframe lines in `edge.frag`); (4) removed the 8 floating mid-air shards in favor of floor-hugging tendrils, a seamless glowing-tip scarf, and flat floor wake ripples; (5) added real `discard`-based progressive burn erosion in `geometry.frag` so parts of the cloak/scarf visibly tear away and disappear with searing amber cutout rims as exposure drops.
+- Files / git: `shaders/core/{geometry,edge}.frag`, `src/lightbender/engine/mesh.py`, `src/lightbender/app.py`, `PLAN.md`, `DIARY.md`; delivered as patch zip for user workspace.
+- Notes:
+  - Visually verified all 4 states (shadow idle, shadow glide, 55% amber-light hurt, 20% critical dissolve) using an exact ACES+gamma+CCW-cull software renderer before packaging.
+  - `make_shadow_cloak_pool()` now enforces upward `+Y` CCW winding per triangle so `GL_CULL_FACE` never culls it.
+- Validation: `compileall`, `SHADOW_BODY_OK`, `CLOAK_POOL_OK` (all tris `+Y` CCW verified), `shadow_volume`, `exposure`, `state`, and `test_demo_qa` (8 non-PyGLM tests) pass.
+- Next: Extract zip, run `python main.py --selftest` and live Room 1 check, then commit once approved. Blocked by nothing.
+
+### Handoff — Player refinement: tattered cape, tight mist, shadow-conforming clip & smooth burn — 2026-12-08
+- Status: complete (verified via 4-state ACES/gamma/CCW software preview + headless checks)
+- Result: Addressed all 7 player feedback items: (1) shrunk and toned down the floor mist (`make_shadow_cloak_pool` radius `1.08 -> 0.58`, ~65% dimmer quiet dark-slate whisper); (2) added `uPlayerLit` in `renderer.py`/`geometry.frag` so spending exposure in darkness shrinks the player (`0.76 + 0.24 * fraction`) with zero fake orange burning; (3) when safe in shadow (`uPlayerLit == 0`), any outer cloak/cape fragment crossing into a lit beam cleanly clips (`discard`) so the shadow conforms/shape-shifts to the shadow boundary without turning orange; (4) switched burn noise to player-local coordinates with slow upward drift (`-uTime * 0.55`) to eliminate jitter when burning in light; (5) lowered and broadened `make_shadow_body()` (`max_y = 0.625`, `base_r = 0.343`) for a more grounded silhouette; (6) replaced the 5-segment scarf with a 3-tier notched/cut old cape (`make_scarf_segment` -> `cape_panel`) blending with the shoulders; (7) toned down movement wake frequency, scale, and lifetime.
+- Files / git: `shaders/core/geometry.frag`, `src/lightbender/render/renderer.py`, `src/lightbender/engine/mesh.py`, `src/lightbender/app.py`, `PLAN.md`, `DIARY.md`; delivered as patch zip for user workspace.
+- Validation: `compileall`, `SHADOW_BODY_OK`, `shadow_volume`, `exposure`, `state`, `test_demo_qa` (8 non-PyGLM tests), and 4-state visual raster preview pass.
+- Next: While user is away from PC, work on design/non-visual items (minimal UI/title/lore/audio design questions or Room 1 feel/controls polish); live GPU check when user returns home. Blocked by nothing.

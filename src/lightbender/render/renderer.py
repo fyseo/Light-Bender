@@ -76,6 +76,8 @@ class Renderer:
         self._cones: list = []
         self._casters: list = []
         self.screen_warn = 0.0
+        self.player_danger = 0.0
+        self.player_lit = 0.0
         # Shadow-sense readability cue (cosmetic; never affects is_lit()).
         self.sense_enabled = True
         self.sense_pos = glm.vec2(0.0, 0.0)
@@ -230,6 +232,9 @@ class Renderer:
         shader.set_float("uWallTop", self.wall_top)
         shader.set_vec4("uRoomBounds", self.room_bounds)
         shader.set_vec3("uMistColor", self.mist_color)
+        shader.set_float("uTime", time)
+        shader.set_float("uPlayerDanger", self.player_danger)
+        shader.set_float("uPlayerLit", self.player_lit)
 
         if self.lightmap is not None:
             self._bind_texture(3, self.lightmap.texture)
