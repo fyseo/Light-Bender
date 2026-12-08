@@ -606,21 +606,23 @@ class App:
             buttons[name] = (x - half, cy - half, x + half, cy + half)
             x -= config.UI_ICON_SPACING
 
-        if self._pause_return == "playing":
-            add_right("quit")
-            add_right("leave")
-        else:
-            add_right("quit")
+        # Single "leave" icon: context-aware
+        # - from playing: leave level -> levels menu
+        # - from levels: quit game
+        # - from title: quit game
+        add_right("leave")
         return buttons
 
     def _bar_label(self, name: str) -> str:
         if name == "close":
             return "RESUME" if self._pause_return == "playing" else "BACK"
+        if name == "leave":
+            if self._pause_return == "playing":
+                return "LEAVE LEVEL"
+            return "QUIT"
         return {
             "restart": "RESTART",
             "settings": "SETTINGS",
-            "leave": "LEAVE LEVEL",
-            "quit": "QUIT",
         }.get(name, name.upper())
 
     def _quit_prompt_buttons(self, width: int, height: int):
@@ -641,10 +643,16 @@ class App:
 
         top = y1 - 98.0
         row_h = config.SETTINGS_ROW_HEIGHT
+
+        # Determine which rows to show based on display mode
+        # In borderless, refresh rate is not applicable (uses desktop)
+        show_refresh = self.settings.display_mode == "fullscreen"
+        row_ids = ("volume", "mute", "mode", "resolution", "vsync")
+        if show_refresh:
+            row_ids = ("volume", "mute", "mode", "resolution", "refresh", "vsync")
+
         rows: dict[str, tuple[float, float, float, float]] = {}
-        for index, row_id in enumerate(
-            ("volume", "mute", "mode", "resolution", "refresh", "vsync")
-        ):
+        for index, row_id in enumerate(row_ids):
             ry1 = top - index * row_h
             ry0 = ry1 - row_h
             rows[row_id] = (x0 + 26.0, ry0, x1 - 26.0, ry1)
@@ -684,12 +692,7 @@ class App:
         resolution_next = (x1 - 70.0, res_cy - 18.0, x1 - 32.0, res_cy + 18.0)
         resolution_value = (x1 - 274.0, res_cy - 14.0, x1 - 70.0, res_cy + 14.0)
 
-        ref_cy = centre(rows["refresh"])
-        refresh_prev = (x1 - 312.0, ref_cy - 18.0, x1 - 274.0, ref_cy + 18.0)
-        refresh_next = (x1 - 70.0, ref_cy - 18.0, x1 - 32.0, ref_cy + 18.0)
-        refresh_value = (x1 - 274.0, ref_cy - 14.0, x1 - 70.0, ref_cy + 14.0)
-
-        return {
+        layout = {
             "panel": (x0, y0, x1, y1),
             "rows": rows,
             "chips": chips,
@@ -698,10 +701,18 @@ class App:
             "resolution_prev": resolution_prev,
             "resolution_next": resolution_next,
             "resolution_value": resolution_value,
-            "refresh_prev": refresh_prev,
-            "refresh_next": refresh_next,
-            "refresh_value": refresh_value,
         }
+
+        if show_refresh:
+            ref_cy = centre(rows["refresh"])
+            refresh_prev = (x1 - 312.0, ref_cy - 18.0, x1 - 274.0, ref_cy + 18.0)
+            refresh_next = (x1 - 70.0, ref_cy - 18.0, x1 - 32.0, ref_cy + 18.0)
+            refresh_value = (x1 - 274.0, ref_cy - 14.0, x1 - 70.0, ref_cy + 14.0)
+            layout["refresh_prev"] = refresh_prev
+            layout["refresh_next"] = refresh_next
+            layout["refresh_value"] = refresh_value
+
+        return layout
 
     @staticmethod
     def _inside(mx: float, my: float, rect) -> bool:
@@ -728,7 +739,7 @@ class App:
                     return ("resolution_prev", None)
                 if self._inside(mx, my, layout["resolution_next"]):
                     return ("resolution_next", None)
-            if row_id == "refresh":
+            if row_id == "refresh" and "refresh_prev" in layout:
                 if self._inside(mx, my, layout["refresh_prev"]):
                     return ("refresh_prev", None)
                 if self._inside(mx, my, layout["refresh_next"]):
@@ -737,7 +748,12 @@ class App:
         return ("panel", None)
 
     def _settings_row_ids(self) -> tuple[str, ...]:
-        return ("volume", "mute", "mode", "resolution", "refresh", "vsync", "back")
+        """Return row IDs in order, excluding refresh in borderless mode."""
+        show_refresh = self.settings.display_mode == "fullscreen"
+        base = ("volume", "mute", "mode", "resolution", "vsync")
+        if show_refresh:
+            base = ("volume", "mute", "mode", "resolution", "refresh", "vsync")
+        return base + ("back",)
 
     def _settings_adjust(self, row_id: str, direction: int) -> None:
         if row_id == "volume":
@@ -820,11 +836,11 @@ class App:
             self._settings_row = rows.index("resolution")
             self._cycle_resolution(1)
             return
-        if kind == "refresh_prev":
+        if kind == "refresh_prev" and "refresh" in rows:
             self._settings_row = rows.index("refresh")
             self._cycle_refresh(-1)
             return
-        if kind == "refresh_next":
+        if kind == "refresh_next" and "refresh" in rows:
             self._settings_row = rows.index("refresh")
             self._cycle_refresh(1)
             return
@@ -1032,6 +1048,13 @@ class App:
         bar_target = 1.0 if self._ui_mode == "paused" else 0.0
         self._top_bar_open += (bar_target - self._top_bar_open) * min(1.0, dt * 14.0)
 
+        # Hide system cursor in gameplay, show in menus
+        want_cursor_hidden = self._ui_mode == "playing"
+        if want_cursor_hidden != getattr(self, "_cursor_hidden", False):
+            glfw.set_input_mode(self.window, glfw.CURSOR,
+                               glfw.CURSOR_HIDDEN if want_cursor_hidden else glfw.CURSOR_NORMAL)
+            self._cursor_hidden = want_cursor_hidden
+
         width, height = glfw.get_framebuffer_size(self.window)
         mx = float(self.input.mouse[0])
         my = float(height - self.input.mouse[1])  # GL bottom-left origin
@@ -1054,7 +1077,7 @@ class App:
             elif self._ui_mode == "level_intro":
                 self._start_transition(self._leave_intro)
             elif self._ui_mode == "levels":
-                self._start_transition(self._open_title)
+                self._open_pause()
             elif self._ui_mode == "victory":
                 self._start_transition(self._open_levels_menu)
             elif self._ui_mode == "title":
@@ -1163,7 +1186,13 @@ class App:
                 yes, no = self._quit_prompt_buttons(width, height)
                 if clicked:
                     if self._inside(mx, my, yes):
-                        glfw.set_window_should_close(self.window, True)
+                        if self._pause_return in ("levels", "title"):
+                            # From levels or title: go to title screen
+                            self._quit_confirm = False
+                            self._start_transition(self._open_title)
+                        else:
+                            # From playing: quit the game
+                            glfw.set_window_should_close(self.window, True)
                     elif self._inside(mx, my, no):
                         self._quit_confirm = False
                     else:
@@ -1194,9 +1223,11 @@ class App:
                 elif self._bar_hover == "settings":
                     self._open_settings()
                 elif self._bar_hover == "leave":
-                    self._start_transition(self._open_levels_menu)
-                elif self._bar_hover == "quit":
-                    self._quit_confirm = True
+                    if self._pause_return == "playing":
+                        self._start_transition(self._open_levels_menu)
+                    else:
+                        # From levels menu or title: quit game
+                        self._quit_confirm = True
                 elif not in_bar:
                     self._resume_pause()
             self.input.end_frame()
@@ -1982,15 +2013,11 @@ class App:
         for key, direction in (
             ("resolution_prev", -1),
             ("resolution_next", 1),
-            ("refresh_prev", -1),
-            ("refresh_next", 1),
         ):
             rect = layout[key]
             cx = (rect[0] + rect[2]) * 0.5
             cy = (rect[1] + rect[3]) * 0.5
             enabled = self.settings.display_mode != "borderless"
-            if key.startswith("refresh"):
-                enabled = self.settings.display_mode == "fullscreen"
             ui.arrow(
                 cx,
                 cy,
@@ -2000,6 +2027,25 @@ class App:
                 ASH_SILVER,
                 0.72 if enabled else 0.18,
             )
+
+        # Refresh rate arrows only in fullscreen mode
+        if "refresh_prev" in layout:
+            for key, direction in (
+                ("refresh_prev", -1),
+                ("refresh_next", 1),
+            ):
+                rect = layout[key]
+                cx = (rect[0] + rect[2]) * 0.5
+                cy = (rect[1] + rect[3]) * 0.5
+                ui.arrow(
+                    cx,
+                    cy,
+                    direction,
+                    5.0,
+                    2.0,
+                    ASH_SILVER,
+                    0.72,
+                )
 
         back = rows["back"]
         ui.rect(*back, ASH_SILVER, 0.08)
@@ -2043,9 +2089,10 @@ class App:
             "mute": "MUTE",
             "mode": "DISPLAY MODE",
             "resolution": "RESOLUTION",
-            "refresh": "REFRESH RATE",
             "vsync": "VSYNC",
         }
+        if "refresh" in rows:
+            labels["refresh"] = "REFRESH RATE"
         for row_id, label in labels.items():
             rect = rows[row_id]
             cy = (rect[1] + rect[3]) * 0.5
@@ -2098,16 +2145,17 @@ class App:
             ASH_SILVER if resolution_enabled else UI_MUTED,
         )
 
-        refresh_rect = layout["refresh_value"]
-        refresh_cy = (rows["refresh"][1] + rows["refresh"][3]) * 0.5
-        refresh_enabled = self.settings.display_mode == "fullscreen"
-        self._draw_text_centred_at(
-            self._refresh_label(),
-            (refresh_rect[0] + refresh_rect[2]) * 0.5,
-            refresh_cy - 7.0,
-            2,
-            ASH_SILVER if refresh_enabled else UI_MUTED,
-        )
+        # Refresh rate only in fullscreen mode
+        if "refresh" in rows:
+            refresh_rect = layout["refresh_value"]
+            refresh_cy = (rows["refresh"][1] + rows["refresh"][3]) * 0.5
+            self._draw_text_centred_at(
+                self._refresh_label(),
+                (refresh_rect[0] + refresh_rect[2]) * 0.5,
+                refresh_cy - 7.0,
+                2,
+                ASH_SILVER,
+            )
 
         back = rows["back"]
         self._draw_text_centred_at(
@@ -2328,6 +2376,11 @@ class App:
         """Release audio playback resources during normal exit and self-tests."""
         if not self._closed:
             self.audio.close()
+            # Restore system cursor
+            try:
+                glfw.set_input_mode(self.window, glfw.CURSOR, glfw.CURSOR_NORMAL)
+            except Exception:
+                pass
             self._closed = True
 
     # -- QA ------------------------------------------------------------------

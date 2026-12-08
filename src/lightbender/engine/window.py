@@ -156,7 +156,7 @@ def apply_display_settings(
         desk_width = current.size.width if current is not None else width
         desk_height = current.size.height if current is not None else height
         glfw.set_window_attrib(window, glfw.DECORATED, glfw.FALSE)
-        glfw.set_window_attrib(window, glfw.FLOATING, glfw.TRUE)
+        glfw.set_window_attrib(window, glfw.FLOATING, glfw.FALSE)
         glfw.set_window_pos(window, 0, 0)
         glfw.set_window_size(window, desk_width, desk_height)
     else:
