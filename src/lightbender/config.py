@@ -22,6 +22,21 @@ CAMERA_DISTANCE = 18.0
 CAMERA_FOLLOW_K = 7.0
 CAMERA_LOOK_AHEAD = 0.8
 CAMERA_SETTLE_TIME = 0.7
+# Title -> level cinematic: the camera starts lifted and cranes down into the
+# locked 3/4 play view. Yaw/pitch never change; only the eye height moves.
+CAMERA_REVEAL_LIFT = 6.0
+CAMERA_REVEAL_TIME = 1.6
+# How long the level-intro card holds after the reveal before auto-starting.
+INTRO_AUTO_ADVANCE = 2.8
+
+# --- UI / cinematic veils ----------------------------------------------------
+# Alpha of the dark veil over the composite. 1.0 is a clean slate; the title
+# deliberately hides the live level behind it.
+UI_FADE_SPEED = 2.0
+TITLE_VEIL = 1.0
+MENU_VEIL = 0.72
+INTRO_VEIL = 0.30
+TITLE_TEXT_FADE_TIME = 0.9
 
 # --- World ------------------------------------------------------------------
 GRID_CELL = 1.0

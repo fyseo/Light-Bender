@@ -22,6 +22,10 @@ class Camera:
         self.fov = math.radians(config.CAMERA_FOV_DEG)
         self._settle_remaining = 0.0
         self._settle_duration = 0.0
+        # Cinematic title/level reveal: a vertical crane lift on top of the
+        # locked 3/4 view. It is 0 during play; the app animates it to 0 as the
+        # level descends into frame. Yaw and pitch stay locked.
+        self.reveal_lift = 0.0
 
     # -- ground basis (screen-relative movement) -----------------------------
     def forward_xz(self) -> glm.vec3:
@@ -58,11 +62,12 @@ class Camera:
         settle = self._settle_amount()
         pitch = self.pitch + math.radians(8.0) * settle
         distance = self.distance * (1.0 + 0.35 * settle)
-        return glm.vec3(
+        offset = glm.vec3(
             math.sin(self.yaw) * math.cos(pitch),
             math.sin(pitch),
             math.cos(self.yaw) * math.cos(pitch),
         ) * distance
+        return offset + glm.vec3(0.0, self.reveal_lift, 0.0)
 
     def eye(self) -> glm.vec3:
         return self.target + self.offset()

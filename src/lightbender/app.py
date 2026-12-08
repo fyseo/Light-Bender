@@ -4,9 +4,9 @@ Light is lethal, shadow is shelter, and the floor is the puzzle. The player
 uses shadow, rotation, bolt, and dash mechanics to cross five evolving rooms.
 
 Controls: WASD move, mouse aim, LMB bolt, RMB grab/slide (wheel rotates while
-holding), Space dash, P pause (Enter resumes/dismisses title), R restart room,
-N skip room, G god mode, F2 diagnostic overlay, F3 shadow-sense cue, F4 backdrop
-fog toggle, F5 reload room and shaders, M mute audio, ESC quit.
+holding), Space dash, P pause (Enter resumes), R restart room, N skip room,
+G god mode, F2 diagnostic overlay, F3 shadow-sense cue, F4 backdrop fog toggle,
+F5 reload room and shaders, M mute audio, ESC back/pause menu.
 """
 from __future__ import annotations
 
@@ -82,6 +82,17 @@ EYE_GREY = ASH_SILVER
 BOLT_CORE = hex_rgb("#9EE4F5")
 BOLT_TRAIL = hex_rgb("#1F2C3D")
 EXIT_CYAN = hex_rgb("#7DF9FF")
+UI_MUTED = hex_rgb("#7A8A9C")
+UI_AMBER = hex_rgb("#F0A454")
+
+_ROMAN = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII")
+_ROOM_WHISPERS: dict[str, str] = {
+    "Awakening": "THE BEAM BURNS. CARVE THE SHADOW.",
+    "The Seam": "A SHADOW IS A PLACE YOU CAN WALK.",
+    "The Dial": "TURN THE STONE. SHATTER THE WATCH.",
+    "The Sweep": "MOVE BETWEEN THE BREATHS OF LIGHT.",
+    "The Gate": "CARVE THE LAST DOORWAY HOME.",
+}
 
 
 def _make_hud_ring_mesh(segments: int = 64) -> Mesh:
@@ -146,7 +157,6 @@ class App:
 
         self.time = 0.0
         self.room_card_time_left = config.ROOM_CARD_SECONDS
-        self.title_card_time_left = 3.2
         self.debug = False
         self.god_mode = False
         self._fps_started = time.perf_counter()
@@ -165,6 +175,24 @@ class App:
         # Brief fading floor-wake ripples behind movement: (x, z, yaw, life)
         self._move_wake: list[tuple[float, float, float, float]] = []
         self._wake_accum = 0.0
+        # Monument Valley minimal UI flow state:
+        # "title" -> "level_intro" -> "playing" <-> "paused" / "levels" / "victory"
+        self._ui_mode: str = "title"
+        self._pause_return: str = "playing"
+        self._intro_return: str = "title"
+        self._intro_elapsed: float = 0.0
+        self._intro_fade_out: float = 0.0
+        self._title_elapsed: float = 0.0
+        self._top_bar_open: float = 0.0
+        self._quit_confirm: bool = False
+        self._unlocked_rooms: int = 1
+        self._completed_rooms: set[int] = set()
+        self._room_names_cache: list[str] = self._load_sequence_names()
+        self._tutorial_rotated: bool = False
+        # Smooth veil fade transitions: (alpha, direction +1/-1, callback)
+        self._fade_alpha: float = 0.0
+        self._fade_dir: int = 0
+        self._fade_cb = None
 
         self.renderer.enable_lighting(self.room.bounds)
         self._apply_room_backdrop()
@@ -331,7 +359,76 @@ class App:
             id=950.0,
         )
 
-    # -- rooms ---------------------------------------------------------------
+    # -- UI helpers & rooms --------------------------------------------------
+    def _load_sequence_names(self) -> list[str]:
+        names: list[str] = []
+        for filename in config.ROOM_SEQUENCE:
+            try:
+                names.append(load_room(config.ROOM_DIR / filename).name.upper())
+            except Exception:
+                names.append(filename.replace(".json", "").upper())
+        return names
+
+    def _start_transition(self, callback) -> None:
+        """Smoothly fade to dark veil, invoke `callback()`, then fade back."""
+        if self._fade_dir == 1:
+            return
+        self._fade_dir = 1
+        self._fade_cb = callback
+
+    def _enter_level_intro(self, index: int) -> None:
+        # The level is loaded behind a black slate, then the camera cranes down
+        # from above while the veil lifts and the chapter card appears.
+        self._intro_return = self._ui_mode if self._ui_mode in ("title", "levels") else "levels"
+        self._load_room(index)
+        self.camera.begin_settle(0.0)
+        self.camera.reveal_lift = config.CAMERA_REVEAL_LIFT
+        self._ui_mode = "level_intro"
+        self._intro_elapsed = 0.0
+        self._intro_fade_out = 0.0
+        self._quit_confirm = False
+        if self.state.state is not GameState.PLAYING:
+            self.state.transition(GameState.PLAYING)
+
+    def _continue_index(self) -> int:
+        """First unlocked chapter that is not completed yet, else the last room."""
+        for idx in range(min(self._unlocked_rooms, len(config.ROOM_SEQUENCE))):
+            if idx not in self._completed_rooms:
+                return idx
+        return max(0, min(self.room_index, len(config.ROOM_SEQUENCE) - 1))
+
+    def _open_title(self) -> None:
+        """Return to the clean title slate (no live level behind it)."""
+        self._ui_mode = "title"
+        self._title_elapsed = 0.0
+        self._quit_confirm = False
+        self.camera.reveal_lift = 0.0
+        self.renderer.screen_warn = 0.0
+
+    def _open_pause(self) -> None:
+        """Open the top pause bar from play, the chapter menu, or the title."""
+        if self._ui_mode not in ("playing", "levels", "title"):
+            return
+        self._pause_return = self._ui_mode
+        self._ui_mode = "paused"
+        self._quit_confirm = False
+        if self._pause_return == "playing" and self.state.state is GameState.PLAYING:
+            self.state.transition(GameState.PAUSED)
+
+    def _resume_pause(self) -> None:
+        """Close the top pause bar and return to the screen it covered."""
+        self._ui_mode = self._pause_return
+        self._quit_confirm = False
+        if self.state.state is GameState.PAUSED:
+            self.state.transition(GameState.PLAYING)
+
+    def _leave_intro(self) -> None:
+        """Back out of the chapter card to wherever the player came from."""
+        if self._intro_return == "title":
+            self._open_title()
+        else:
+            self._open_levels_menu()
+
     def _load_room(self, index: int) -> None:
         """Load `config.ROOM_SEQUENCE[index]` and rebuild its world and visuals."""
         if not 0 <= index < len(config.ROOM_SEQUENCE):
@@ -358,33 +455,51 @@ class App:
         self._apply_room_backdrop()
         self._sync_lighting(force=True)
         self._build_room_scene()
+        self.camera.reveal_lift = 0.0
         self.camera.snap_to(self._focus())
         self.camera.begin_settle(1.2)
 
     def _advance_room(self) -> None:
-        """Enter the next room, or finish the sequence with VICTORY."""
+        """Unlock the next room and move to the Levels Menu (or Victory on final)."""
         cleared = self.room.name
+        self._completed_rooms.add(self.room_index)
         next_index = self.room_index + 1
-        if next_index >= len(config.ROOM_SEQUENCE):
-            self.renderer.hud_show = 0.0
-            self.renderer.screen_warn = 0.0
-            self.state.transition(GameState.VICTORY)
-            print(f"[room] sequence complete after {cleared}")
+        if next_index < len(config.ROOM_SEQUENCE):
+            self._unlocked_rooms = max(self._unlocked_rooms, next_index + 1)
+            self.audio.on_room_transition()
+            print(
+                f"[room] cleared {cleared} -> levels menu "
+                f"(unlocked {self._unlocked_rooms}/{len(config.ROOM_SEQUENCE)})"
+            )
+            self._start_transition(lambda: self._open_levels_menu())
             return
-        self._load_room(next_index)
-        self.audio.on_room_transition()
-        self.state.transition(GameState.PLAYING)
-        print(
-            f"[room] cleared {cleared} -> {self.room.name} "
-            f"({next_index + 1}/{len(config.ROOM_SEQUENCE)})"
-        )
+        self.renderer.hud_show = 0.0
+        self.renderer.screen_warn = 0.0
+        self.state.transition(GameState.VICTORY)
+        self._ui_mode = "victory"
+        print(f"[room] sequence complete after {cleared}")
+
+    def _open_levels_menu(self) -> None:
+        self._ui_mode = "levels"
+        self._quit_confirm = False
+        self._grabbing = False
+        self.camera.reveal_lift = 0.0
+        self.renderer.screen_warn = 0.0
+        if self.state.state is not GameState.PLAYING:
+            self.state.transition(GameState.PLAYING)
 
     def _skip_room(self) -> None:
-        """Debug: jump to the next room without solving this one."""
-        if self.room_index + 1 >= len(config.ROOM_SEQUENCE):
+        """Debug: jump directly to the next room without solving this one."""
+        next_index = self.room_index + 1
+        if next_index >= len(config.ROOM_SEQUENCE):
             print("[room] already at the last room")
             return
-        self._advance_room()
+        self._unlocked_rooms = max(self._unlocked_rooms, next_index + 1)
+        self._load_room(next_index)
+        self.audio.on_room_transition()
+        self._ui_mode = "playing"
+        self.state.transition(GameState.PLAYING)
+        print(f"[room] skipped -> {self.room.name}")
 
     def _apply_room_backdrop(self) -> None:
         """Push the current room's backdrop fog and wall-top height to the renderer."""
@@ -418,6 +533,7 @@ class App:
         self.renderer.reticle = (0.0, 0.0)
         self.renderer.reticle_blocked = 0.0
         self._sync_lighting(force=True)
+        self.camera.reveal_lift = 0.0
         self.camera.snap_to(self._focus())
         if not keep_state:
             self.state.transition(GameState.PLAYING)
@@ -449,24 +565,18 @@ class App:
             ]
         if self.state.state is not GameState.VICTORY:
             self.room_card_time_left = max(0.0, self.room_card_time_left - dt)
-        self.title_card_time_left = max(0.0, self.title_card_time_left - dt)
 
         if self.input.pressed(glfw.KEY_G):
             self.god_mode = not self.god_mode
             print(f"[debug] god mode {'on' if self.god_mode else 'off'}")
-        if (
-            self.title_card_time_left > 0.0
-            and self.input.pressed(glfw.KEY_ENTER)
-        ):
-            self.title_card_time_left = 0.0
         if self.input.pressed(glfw.KEY_M):
             muted = self.audio.toggle_mute()
             print(f"[audio] {'muted' if muted else 'unmuted'}")
-        if self.input.pressed(glfw.KEY_N):
+        if self._ui_mode == "playing" and self.input.pressed(glfw.KEY_N):
             self._skip_room()
             self.input.end_frame()
             return
-        if self.input.pressed(glfw.KEY_F5):
+        if self._ui_mode == "playing" and self.input.pressed(glfw.KEY_F5):
             self._load_room(self.room_index)
             self.renderer.reload_shaders()
             if not self.state.accepts_input:
@@ -474,26 +584,206 @@ class App:
             print("[reload] room and shaders reloaded from disk")
             self.input.end_frame()
             return
-        if self.input.pressed(glfw.KEY_R) and self.state.state is not GameState.TITLE:
+        if (
+            self._ui_mode == "playing"
+            and self.state.state is not GameState.TITLE
+            and self.input.pressed(glfw.KEY_R)
+        ):
             self._restart()
             self.input.end_frame()
             return
-        if self.input.pressed(glfw.KEY_P):
-            if self.state.state is GameState.PLAYING:
-                self.state.transition(GameState.PAUSED)
-            elif self.state.state is GameState.PAUSED:
-                self.state.transition(GameState.PLAYING)
-            self.input.end_frame()
-            return
-        if (
-            self.state.state is GameState.PAUSED
-            and self.input.pressed(glfw.KEY_ENTER)
-        ):
-            self.state.transition(GameState.PLAYING)
+        # Smooth veil transition driver
+        if self._fade_dir != 0:
+            self._fade_alpha += self._fade_dir * dt * config.UI_FADE_SPEED
+            if self._fade_dir == 1 and self._fade_alpha >= 1.0:
+                self._fade_alpha = 1.0
+                cb = self._fade_cb
+                self._fade_cb = None
+                self._fade_dir = -1
+                if cb is not None:
+                    cb()
+            elif self._fade_dir == -1 and self._fade_alpha <= 0.0:
+                self._fade_alpha = 0.0
+                self._fade_dir = 0
+
+        # Smooth top pause bar animation
+        bar_target = 1.0 if self._ui_mode == "paused" else 0.0
+        self._top_bar_open += (bar_target - self._top_bar_open) * min(1.0, dt * 14.0)
+
+        width, height = glfw.get_framebuffer_size(self.window)
+        mx = float(self.input.mouse[0])
+        my = float(height - self.input.mouse[1])  # GL bottom-left origin
+        self.renderer.reticle = (mx, my)
+        clicked = self.input.mouse_pressed(glfw.MOUSE_BUTTON_LEFT)
+        confirm_key = self.input.pressed(glfw.KEY_ENTER) or self.input.pressed(glfw.KEY_SPACE)
+
+        # ESC is contextual: it opens/closes the pause bar or steps back one
+        # screen. It never quits the window directly; QUIT lives in the bar.
+        if self.input.pressed(glfw.KEY_ESCAPE) and self._fade_dir == 0:
+            if self._ui_mode == "playing":
+                self._open_pause()
+            elif self._ui_mode == "paused":
+                self._resume_pause()
+            elif self._ui_mode == "level_intro":
+                self._start_transition(self._leave_intro)
+            elif self._ui_mode == "levels":
+                self._start_transition(self._open_title)
+            elif self._ui_mode == "victory":
+                self._start_transition(self._open_levels_menu)
+            elif self._ui_mode == "title":
+                self._open_pause()
             self.input.end_frame()
             return
 
-        if self.state.state is GameState.PAUSED:
+        # Toggle top pause bar via P or clicking top-left pause glyph (||)
+        pause_icon_hit = (12.0 <= mx <= 58.0 and height - 54.0 <= my <= height - 8.0)
+        self.renderer.ui_pause_hover = 1.0 if pause_icon_hit else 0.0
+        if self._ui_mode in ("playing", "levels") and (
+            self.input.pressed(glfw.KEY_P) or (clicked and pause_icon_hit)
+        ):
+            self._open_pause()
+            self.input.end_frame()
+            return
+
+        # --- Title screen ---------------------------------------------------
+        if self._ui_mode == "title":
+            self._title_elapsed += dt
+            self.renderer.reticle_show = 0.0
+            self.renderer.reticle_blocked = 0.0
+            self.renderer.reticle_interact = 0.0
+            self.renderer.reticle_hurt = 0.0
+            self.renderer.ui_pause_btn = 0.0
+            self.renderer.ui_top_bar = 0.0
+            self.renderer.ui_veil = max(config.TITLE_VEIL, self._fade_alpha)
+            prompt_in = min(1.0, self._title_elapsed / config.TITLE_TEXT_FADE_TIME)
+            self.renderer.ui_prompt_pulse = (1.0 - self._fade_alpha) * prompt_in
+            self.renderer.ui_prompt_y = height * 0.36
+            if (clicked or confirm_key) and self._fade_dir == 0:
+                # No fade-to-black: the title is already a clean slate, so the
+                # click starts the crane-down reveal directly.
+                self._enter_level_intro(self._continue_index())
+            self.input.end_frame()
+            return
+
+        # --- Level intro curtain (camera crane-down + chapter card) ---------
+        if self._ui_mode == "level_intro":
+            self._intro_elapsed += dt
+            self.renderer.reticle_show = 0.0
+            self.renderer.reticle_blocked = 0.0
+            self.renderer.reticle_interact = 0.0
+            self.renderer.reticle_hurt = 0.0
+            self.renderer.ui_pause_btn = 0.0
+            self.renderer.ui_top_bar = 0.0
+            if self._intro_fade_out > 0.0:
+                self._intro_fade_out = max(
+                    0.0, self._intro_fade_out - dt * config.UI_FADE_SPEED
+                )
+                self.renderer.ui_veil = max(
+                    self._fade_alpha, config.INTRO_VEIL * self._intro_fade_out
+                )
+                self.renderer.ui_prompt_pulse = self._intro_fade_out
+                self.camera.reveal_lift = 0.0
+                if self._intro_fade_out <= 0.001:
+                    self._ui_mode = "playing"
+                    self.camera.reveal_lift = 0.0
+            else:
+                t_reveal = min(1.0, self._intro_elapsed / config.CAMERA_REVEAL_TIME)
+                ease = t_reveal * t_reveal * (3.0 - 2.0 * t_reveal)
+                self.camera.reveal_lift = config.CAMERA_REVEAL_LIFT * (1.0 - ease)
+                veil = config.TITLE_VEIL + (config.INTRO_VEIL - config.TITLE_VEIL) * ease
+                self.renderer.ui_veil = max(self._fade_alpha, veil)
+                self.renderer.ui_prompt_pulse = min(
+                    1.0,
+                    max(
+                        0.0,
+                        (self._intro_elapsed - config.CAMERA_REVEAL_TIME) / 0.6,
+                    ),
+                )
+                self.renderer.ui_prompt_y = height * 0.36
+                hold = self._intro_elapsed - config.CAMERA_REVEAL_TIME
+                if (
+                    (clicked or confirm_key) and self._intro_elapsed >= 0.35
+                ) or hold >= config.INTRO_AUTO_ADVANCE:
+                    self._intro_fade_out = 1.0
+            self.input.end_frame()
+            return
+
+        # --- Minimal top-bar Pause Menu -------------------------------------
+        if self._ui_mode == "paused" or self.state.state is GameState.PAUSED:
+            self.renderer.reticle_show = 0.0
+            self.renderer.reticle_blocked = 0.0
+            self.renderer.reticle_interact = 0.0
+            self.renderer.reticle_hurt = 0.0
+            self.renderer.ui_pause_btn = 0.0
+            self.renderer.ui_top_bar = max(self._top_bar_open, 0.01)
+            if self._pause_return == "title":
+                menu_veil = config.TITLE_VEIL
+            elif self._pause_return == "levels":
+                menu_veil = config.MENU_VEIL
+            else:
+                menu_veil = 0.26 * self._top_bar_open
+            self.renderer.ui_veil = max(self._fade_alpha, menu_veil)
+            self.renderer.ui_prompt_pulse = 0.0
+
+            if self.input.pressed(glfw.KEY_P) or self.input.pressed(glfw.KEY_ENTER):
+                self._resume_pause()
+                self.input.end_frame()
+                return
+
+            if clicked:
+                in_bar = my >= height - 56.0
+                if not in_bar:
+                    self._resume_pause()
+                else:
+                    # Top bar click zones: left X (20..62), RESTART (84..210), SOUND (230..385), right LEAVE/QUIT
+                    if 16.0 <= mx <= 64.0:
+                        self._resume_pause()
+                    elif self._pause_return == "playing" and 80.0 <= mx <= 216.0:
+                        self._restart()
+                        self._ui_mode = "playing"
+                    elif (225.0 if self._pause_return == "playing" else 80.0) <= mx <= (395.0 if self._pause_return == "playing" else 255.0):
+                        muted = self.audio.toggle_mute()
+                        print(f"[audio] {'muted' if muted else 'unmuted'}")
+                    elif self._pause_return == "playing" and mx >= width - 190.0:
+                        self._start_transition(self._open_levels_menu)
+                    elif self._pause_return in ("levels", "title"):
+                        if self._quit_confirm:
+                            if width - 170.0 <= mx <= width - 95.0:
+                                glfw.set_window_should_close(self.window, True)
+                            elif width - 90.0 <= mx <= width - 18.0:
+                                self._quit_confirm = False
+                        elif mx >= width - 140.0:
+                            self._quit_confirm = True
+            self.input.end_frame()
+            return
+
+        # --- Levels Menu (Chapters) -----------------------------------------
+        if self._ui_mode == "levels":
+            self.renderer.reticle_show = 0.0
+            self.renderer.reticle_blocked = 0.0
+            self.renderer.reticle_interact = 0.0
+            self.renderer.reticle_hurt = 0.0
+            self.renderer.ui_pause_btn = 1.0
+            self.renderer.ui_top_bar = self._top_bar_open
+            self.renderer.ui_veil = max(self._fade_alpha, config.MENU_VEIL)
+            self.renderer.ui_prompt_pulse = 0.0
+            count = len(config.ROOM_SEQUENCE)
+            spacing = min(280.0, (width - 240.0) / max(1, count))
+            start_x = width * 0.5 - spacing * (count - 1) * 0.5
+            cy = height * 0.52
+            for idx in range(count):
+                nx = start_x + idx * spacing
+                if abs(mx - nx) <= 115.0 and abs(my - cy) <= 58.0:
+                    if idx < self._unlocked_rooms:
+                        self.renderer.reticle_interact = 0.85
+                        if clicked and self._fade_dir == 0:
+                            target_idx = idx
+                            self._start_transition(lambda i=target_idx: self._enter_level_intro(i))
+            # Subtle bottom TITLE link
+            if abs(mx - width * 0.5) <= 80.0 and abs(my - 74.0) <= 24.0:
+                self.renderer.reticle_interact = 0.65
+                if clicked and self._fade_dir == 0:
+                    self._start_transition(self._open_title)
             self.input.end_frame()
             return
 
@@ -507,7 +797,15 @@ class App:
             self.input.end_frame()
             return
 
-        if self.state.state is GameState.VICTORY:
+        if self.state.state is GameState.VICTORY or self._ui_mode == "victory":
+            self.renderer.reticle_show = 0.0
+            self.renderer.ui_veil = max(self._fade_alpha, 0.78)
+            self.renderer.ui_prompt_pulse = 1.0 - self._fade_alpha
+            self.renderer.ui_prompt_y = height * 0.28
+            self.renderer.ui_pause_btn = 0.0
+            self.renderer.ui_top_bar = 0.0
+            if (clicked or confirm_key) and self._fade_dir == 0:
+                self._start_transition(lambda: self._open_levels_menu())
             self.input.end_frame()
             return
 
@@ -575,6 +873,7 @@ class App:
         if notches and self._grabbing:
             if try_rotate(world, notches):
                 self.audio.play("rotate")
+                self._tutorial_rotated = True
 
         lamp_states = {lamp.id: lamp.shatter_left for lamp in world.lamps}
         update_bolts(world, dt)
@@ -673,13 +972,34 @@ class App:
 
         screen_warn = max(0.0, 1.0 - fraction / 0.55)
         self.renderer.screen_warn = max(0.0, screen_warn * 0.5)
-        self.renderer.reticle = (self.input.mouse[0], height - self.input.mouse[1])
+        self.renderer.reticle_show = 1.0
         self.renderer.reticle_blocked = 1.0 if (aim is not None and world.is_lit_at(*aim)) else 0.0
+        hover_interact = 0.0
+        if self._grabbing:
+            hover_interact = 1.0
+        elif aim is not None:
+            ax, az = aim
+            px, pz = float(player.pos.x), float(player.pos.z)
+            if any(
+                math.hypot(b.pos.x - ax, b.pos.z - az) <= 1.2 and math.hypot(b.pos.x - px, b.pos.z - pz) <= config.GRAB_RANGE + 0.3
+                for b in world.blocks if b.alive
+            ) or any(
+                l.shatterable and math.hypot(l.pos.x - ax, l.pos.z - az) <= 1.0
+                for l in world.lamps if l.alive
+            ):
+                hover_interact = 0.75
+        self.renderer.reticle_interact = max(hover_interact, min(1.0, self._bolt_flash))
+        self.renderer.reticle_hurt = 1.0 if lit else 0.0
+        self.renderer.ui_veil = self._fade_alpha
+        self.renderer.ui_prompt_pulse = 0.0
+        self.renderer.ui_pause_btn = 1.0
+        self.renderer.ui_top_bar = self._top_bar_open
 
         # --- exit + room skip -----------------------------------------------
         # N takes precedence over reaching an exit in the same frame so one
-        # input/update can never advance two rooms.
-        if world.at_exit() and not lit:
+        # input/update can never advance two rooms. The fade guard stops the
+        # exit from re-firing every frame while the player still stands on it.
+        if world.at_exit() and not lit and self._fade_dir == 0:
             self.audio.play("exit")
             self._advance_room()
 
@@ -919,7 +1239,14 @@ class App:
                 else []
             ),
         ]
-        self.renderer.draw(instances, self.camera, self.time)
+        # Menus are clean slates: never show the live level behind the title,
+        # the chapter menu, or a pause bar opened from either of them.
+        hide_world = self._ui_mode in ("title", "levels") or (
+            self._ui_mode == "paused"
+            and self._pause_return in ("title", "levels")
+        )
+        draw_instances = [] if hide_world else instances
+        self.renderer.draw(draw_instances, self.camera, self.time)
 
         shadow_quads = 0
         if self.debug and self.debug_lines is not None and shadow_debug_lines is not None:
@@ -937,7 +1264,7 @@ class App:
             self.debug_lines.draw(self.camera.view(), self.camera.projection(aspect))
 
         self.text.resize(width, height)
-        self._draw_hud_text(hud_frame, width, height)
+        self._draw_minimal_ui_text(width, height)
         if self.audio.muted:
             self._draw_right_aligned_text("AUDIO MUTED", 108.0, 2, CYAN)
         if self.god_mode and self.state.state is not GameState.VICTORY:
@@ -953,8 +1280,6 @@ class App:
             hud_state = HudState.VICTORY
         elif state is GameState.DEAD:
             hud_state = HudState.DEAD
-        elif self.title_card_time_left > 0.0:
-            hud_state = HudState.TITLE
         else:
             hud_state = HudState.PLAYING
         player = self.world.player
@@ -974,25 +1299,7 @@ class App:
                 and player.meter.value >= config.BOLT_COST
             ),
         )
-        if hud_state is not HudState.TITLE:
-            return frame
-
-        playing_frame = build_hud_frame(
-            player.meter.value,
-            (float(player.pos.x), float(player.pos.z)),
-            (width, height),
-            state=HudState.PLAYING,
-            bolt_ready=(
-                player.bolt_cooldown <= 0.0
-                and player.meter.value >= config.BOLT_COST
-            ),
-        )
-        return HudFrame(
-            exposure_ring=playing_frame.exposure_ring,
-            bolt_core=playing_frame.bolt_core,
-            text=frame.text,
-            ghost_label=frame.ghost_label,
-        )
+        return frame
 
     def _project_world_point(
         self, point: tuple[float, float, float], width: int, height: int
@@ -1071,6 +1378,90 @@ class App:
                 )
                 instance.color = color
                 instance.emissive = 2.0 if core.ready else 0.12
+
+    def _draw_minimal_ui_text(self, width: int, height: int) -> None:
+        """Render minimalist Monument Valley typography for title, intro, pause bar, levels, and ending."""
+        if self._ui_mode == "title":
+            # Text breathes in over the clean slate instead of popping on.
+            t = min(1.0, self._title_elapsed / config.TITLE_TEXT_FADE_TIME)
+            self._draw_centered_text(
+                "LIGHT-BENDER", height * 0.58, 5, self._faded_color(ASH_SILVER, 1.0 - t)
+            )
+            self._draw_centered_text(
+                "THE LAST LIGHTHOUSE",
+                height * 0.50,
+                2,
+                self._faded_color(UI_MUTED, 1.0 - t),
+            )
+            return
+
+        if self._ui_mode == "level_intro":
+            numeral = _ROMAN[self.room_index] if self.room_index < len(_ROMAN) else str(self.room_index + 1)
+            title = f"{numeral}   {self.room.name.upper()}"
+            whisper = _ROOM_WHISPERS.get(self.room.name, self.room.hint.upper())
+            # Fade the chapter card in as the camera settles, then out on start.
+            in_t = min(1.0, self._intro_elapsed / 0.6)
+            out_t = 1.0 - self._intro_fade_out if self._intro_fade_out > 0.0 else 0.0
+            hide = max(1.0 - in_t, out_t)
+            self._draw_centered_text(
+                title, height * 0.55, 4, self._faded_color(ASH_SILVER, hide)
+            )
+            self._draw_centered_text(
+                whisper, height * 0.47, 2, self._faded_color(UI_MUTED, hide)
+            )
+            return
+
+        if self._ui_mode == "paused":
+            bar_y = height - 36.0
+            self.text.draw("X", 30.0, bar_y, 3, ASH_SILVER)
+            if self._pause_return == "playing":
+                self.text.draw("RESTART", 92.0, bar_y, 2, UI_MUTED)
+                snd = "MUTED" if self.audio.muted else "SOUND ON"
+                self.text.draw(snd, 236.0, bar_y, 2, UI_MUTED)
+                self._draw_right_aligned_text("LEAVE LEVEL", bar_y, 2, ASH_SILVER)
+            else:
+                snd = "MUTED" if self.audio.muted else "SOUND ON"
+                self.text.draw(snd, 92.0, bar_y, 2, UI_MUTED)
+                if self._quit_confirm:
+                    self._draw_right_aligned_text("QUIT?   YES   NO", bar_y, 2, UI_AMBER)
+                else:
+                    self._draw_right_aligned_text("QUIT", bar_y, 2, ASH_SILVER)
+            return
+
+        if self._ui_mode == "levels":
+            self._draw_centered_text("CHAPTERS", height * 0.72, 3, UI_MUTED)
+            count = len(config.ROOM_SEQUENCE)
+            spacing = min(280.0, (width - 240.0) / max(1, count))
+            start_x = width * 0.5 - spacing * (count - 1) * 0.5
+            cy = height * 0.52
+            for idx, name in enumerate(self._room_names_cache):
+                nx = start_x + idx * spacing
+                numeral = _ROMAN[idx] if idx < len(_ROMAN) else str(idx + 1)
+                unlocked = idx < self._unlocked_rooms
+                done = idx in self._completed_rooms
+                col = ASH_SILVER if unlocked else SLATE
+                adv_n = 6 * 4
+                self.text.draw(numeral, nx - len(numeral) * adv_n * 0.5, cy + 16.0, 4, col)
+                adv_s = 6 * 2
+                label = f"{name}" + ("  ." if done else "")
+                self.text.draw(label, nx - len(label) * adv_s * 0.5, cy - 22.0, 2, col if unlocked else SLATE)
+            self._draw_centered_text("TITLE", 66.0, 2, UI_MUTED)
+            return
+
+        if self._ui_mode == "victory" or self.state.state is GameState.VICTORY:
+            self._draw_centered_text("THE LAST LIGHTHOUSE", height * 0.64, 3, ASH_SILVER)
+            self._draw_centered_text("THE LIGHTHOUSE KEEPS WHAT THE SEA FORGETS", height * 0.54, 2, UI_MUTED)
+            self._draw_centered_text("BELOW THE DROWNED LAMPS STILL REMEMBER", height * 0.49, 2, UI_MUTED)
+            self._draw_centered_text("FOLLOW THE SHADOW HOME", height * 0.44, 2, ASH_SILVER)
+            return
+
+        if self.state.state is GameState.DEAD:
+            self._draw_centered_text("BLEACHED", height * 0.52, 4, UI_AMBER)
+            return
+
+        # Active gameplay: zero persistent HUD text; Room 1 tutorial whisper ONLY on first grab.
+        if self._ui_mode == "playing" and self.room_index == 0 and self._grabbing and not self._tutorial_rotated:
+            self._draw_centered_text("SCROLL TO ROTATE", 36.0, 2, UI_MUTED)
 
     def _draw_hud_text(self, hud_frame, width: int, height: int) -> None:
         for command in hud_frame.text:
@@ -1155,6 +1546,15 @@ class App:
             self.text.draw(line, 24.0, y, 2, CYAN)
             y -= 18.0
 
+    @staticmethod
+    def _faded_color(
+        color: tuple[float, float, float], t: float
+    ) -> tuple[float, float, float]:
+        """Lerp a UI colour toward the dark veil so text can fade without alpha."""
+        veil = (0.018, 0.022, 0.030)
+        t = max(0.0, min(1.0, t))
+        return tuple(c + (v - c) * t for c, v in zip(color, veil))
+
     def _draw_right_aligned_text(
         self,
         text: str,
@@ -1187,6 +1587,9 @@ class App:
 
     # -- QA ------------------------------------------------------------------
     def selftest(self, frames: int = 120) -> None:
+        self._ui_mode = "playing"
+        self._fade_alpha = 0.0
+        self._fade_dir = 0
         start = time.perf_counter()
         for frame in range(frames):
             self.update(1.0 / 60.0)

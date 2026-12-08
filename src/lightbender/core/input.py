@@ -26,9 +26,9 @@ class Input:
 
     # -- callbacks -----------------------------------------------------------
     def _on_key(self, window, key: int, scancode: int, action: int, mods: int) -> None:
-        if key == glfw.KEY_ESCAPE and action == glfw.PRESS:
-            glfw.set_window_should_close(window, True)
-            return
+        # ESC is a normal key: the app uses it to back out of menus and open the
+        # pause bar, like a console game. Quitting is the window close button or
+        # the explicit QUIT item in the pause/chapter bar.
         if action == glfw.PRESS:
             self._down.add(key)
             self._pressed.add(key)

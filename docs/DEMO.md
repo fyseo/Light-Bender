@@ -20,9 +20,11 @@ From the project root:
 
 Use a 1600×900 window if possible. If the window is not responsive or OpenGL
 initialisation fails, follow the crash checklist below.
-The game starts immediately in PLAYING with a short title overlay. Enter does
-not start the game; it resumes from PAUSED (P also pauses/resumes). The title
-overlay fades on its own.
+The game opens on a clean black title (no live level behind it). Click or press
+`Enter` to start the camera crane-down reveal; the chapter card appears as the
+room fades in, then auto-advances after a short hold (click to skip). `ESC`
+opens the pause bar in play and backs out of the chapter card or Chapters menu;
+quit from the pause bar. `P` also pauses/resumes.
 
 No backup recording is present: do not play a recording instead of the live
 demo. Existing PNG captures are still images, not a substitute for rehearsal.
@@ -37,8 +39,9 @@ demo. Existing PNG captures are still images, not a substitute for rehearsal.
 | Right mouse hold | Grab a block |
 | Mouse wheel while holding right mouse | Rotate a grabbed block in 15° steps |
 | Space | Dash; it requires a dark landing |
-| Enter | Dismiss the opening title card; resume from PAUSED |
+| Enter / click | Start from the clean title; confirm the chapter card |
 | P | Pause/resume |
+| ESC | Open/close the pause bar; back out of the chapter card or Chapters menu |
 | R | Restart the current room |
 | N | Skip to the next room |
 | G | Toggle god mode |
@@ -47,7 +50,6 @@ demo. Existing PNG captures are still images, not a substitute for rehearsal.
 | F4 | Toggle the cosmetic drowned-basin backdrop fog and wall fade |
 | F5 | Reload the current room and shaders from disk |
 | M | Toggle global audio mute via `Audio.toggle_mute()` |
-| ESC | Quit |
 
 `M` is globally wired in the manager app and calls `Audio.toggle_mute()`.
 Mute state is D0-owned integration behavior, not part of this D7 implementation.
@@ -88,7 +90,7 @@ damage.”
 
 ### 10-20 seconds - Room 2: The Seam
 
-1. Confirm the lower-right room card says **THE SEAM**.
+1. Confirm the chapter card or Chapters menu names **THE SEAM**.
 2. [UNVERIFIED] Walk the long dark way around the lamp to the plank by the broken wall.
 3. [UNVERIFIED] Slide the plank into the beam; the doorway goes dark and a seam opens through it.
 4. [UNVERIFIED] Walk the seam, then follow the dark route to the exit.

@@ -82,8 +82,9 @@ class RepositoryQATests(unittest.TestCase):
         demo = (ROOT / "docs" / "DEMO.md").read_text(encoding="utf-8")
         for control in ("Enter", "P", "R", "N", "G", "F2", "F5", "M"):
             self.assertIn(control, demo)
-        self.assertIn("dismiss the opening title card", demo.lower())
-        self.assertIn("resume from", demo.lower())
+        self.assertIn("clean black title", demo.lower())
+        self.assertIn("crane-down reveal", demo.lower())
+        self.assertIn("pause bar", demo.lower())
         self.assertIn("Audio.toggle_mute()", demo)
         self.assertIn("live effect is **[UNVERIFIED]**", demo)
         self.assertNotIn("M` mute is **NOT VERIFIED", demo)

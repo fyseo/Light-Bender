@@ -97,12 +97,21 @@ class Renderer:
         # Mean backdrop mist colour, shared with geometry wall-edge blending.
         # Keep in sync with FOG_BASE in `shaders/core/backdrop.frag`.
         self.mist_color = glm.vec3(0.011, 0.015, 0.021)
-        # HUD state, pushed by the game each frame. All procedural: no textures.
+        # Minimalist Monument Valley UI state, pushed by the game each frame.
         self.hud_show = 0.0
         self.hud_exposure = 1.0
         self.hud_dash = 1.0
         self.reticle = (0.0, 0.0)
+        self.reticle_show = 1.0
         self.reticle_blocked = 0.0
+        self.reticle_interact = 0.0
+        self.reticle_hurt = 0.0
+        self.ui_veil = 0.0
+        self.ui_prompt_pulse = 0.0
+        self.ui_prompt_y = 220.0
+        self.ui_pause_btn = 0.0
+        self.ui_pause_hover = 0.0
+        self.ui_top_bar = 0.0
 
     # -- lifecycle -----------------------------------------------------------
     def enable_lighting(self, bounds: tuple[float, float, float, float], size: int | None = None) -> None:
@@ -348,7 +357,17 @@ class Renderer:
         shader.set_float("uHudExposure", self.hud_exposure)
         shader.set_float("uHudDash", self.hud_dash)
         shader.set_float("uHudShow", self.hud_show)
+        shader.set_float("uReticleShow", self.reticle_show)
         shader.set_float("uReticleBlocked", self.reticle_blocked)
+        shader.set_float("uReticleInteract", self.reticle_interact)
+        shader.set_float("uReticleHurt", self.reticle_hurt)
+        shader.set_float("uUiVeil", self.ui_veil)
+        shader.set_float("uUiPromptPulse", self.ui_prompt_pulse)
+        shader.set_float("uUiPromptY", self.ui_prompt_y)
+        shader.set_float("uUiPauseBtn", self.ui_pause_btn)
+        shader.set_float("uUiPauseHover", self.ui_pause_hover)
+        shader.set_float("uUiTopBar", self.ui_top_bar)
+        shader.set_float("uUiTime", time)
         self.quad.draw()
 
         GL.glEnable(GL.GL_DEPTH_TEST)

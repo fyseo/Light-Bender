@@ -440,3 +440,23 @@ full live visual playtest remains open.
   stays matte black ink in light while edges/hem sear hot amber-white. Idle
   settles into the floor after 0.45 s; crest points toward cursor aim; dash
   collapses into a flat shadow streak; exposure ring stays hidden above 88%.
+- **2026-12-08 (Monument Valley minimal UI & chapter flow)** - Locked and built
+  the D6/D0 UI flow: slow dark Title screen (`LIGHT-BENDER / THE LAST
+  LIGHTHOUSE`) with pulsing geometric diamond cue (no `"PRESS ENTER"` text) ->
+  smooth fade to Level Intro Curtain (`I AWAKENING` + whisper, starts dark and
+  lightens gently to reveal the room, waits for click) -> active play with zero
+  persistent bars, a single minimal top-left `||` pause glyph opening a `56 px`
+  top bar (`X`, `RESTART`, `SOUND`, right-side `LEAVE LEVEL` / `QUIT`), an
+  interactive/damage-aware minimal reticle, and a horizontal architectural
+  Levels Menu (`CHAPTERS`) unveiled after Room 1.
+- **2026-12-08 (clean title, crane reveal & ESC navigation)** - Removed the live
+  level from behind the title and chapter menu. The title is now a pure slate
+  (`TITLE_VEIL = 1.0`) with only the wordmark, subtitle, and breathing diamond.
+  Clicking it starts a `1.6 s` crane-down reveal: the camera starts `6 u` high,
+  the veil lifts from `1.0` to `0.30`, and the chapter card (`I AWAKENING` +
+  whisper) fades in, then auto-advances after `2.8 s` (click skips). `ESC` is
+  now menu navigation rather than a direct quit: play -> pause bar, pause ->
+  resume, chapter card -> its origin screen, Chapters -> clean title, title ->
+  pause/quit bar. The pause bar, chapter menu, and title hide the world and the
+  shader reticle. Transition fades slowed to `2.0 / s`, and the exit-clear fade
+  now guards `_fade_dir == 0` so the exit cannot re-fire every frame.
