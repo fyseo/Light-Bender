@@ -11,11 +11,10 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-DISPLAY_MODES: tuple[str, ...] = ("windowed", "borderless", "fullscreen")
+DISPLAY_MODES: tuple[str, ...] = ("windowed", "borderless")
 DISPLAY_MODE_LABELS: dict[str, str] = {
     "windowed": "WINDOWED",
     "borderless": "BORDERLESS",
-    "fullscreen": "FULLSCREEN",
 }
 
 

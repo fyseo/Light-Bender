@@ -502,8 +502,15 @@ class App:
         return f"{self.settings.window_width} X {self.settings.window_height}"
 
     def _refresh_label(self) -> str:
-        if self.settings.display_mode != "fullscreen":
+        if self.settings.display_mode == "borderless":
+            # Get actual desktop refresh rate
+            monitor = self._monitor
+            if monitor:
+                current = glfw.get_video_mode(monitor)
+                if current:
+                    return f"{current.refresh_rate} HZ (DESKTOP)"
             return "DESKTOP"
+        # windowed mode
         rate = self.settings.refresh_rate
         return "AUTO" if rate <= 0 else f"{rate} HZ"
 
@@ -536,7 +543,8 @@ class App:
         self._apply_settings_display()
 
     def _cycle_refresh(self, direction: int) -> None:
-        if self.settings.display_mode != "fullscreen":
+        # In borderless, refresh rate follows desktop - not user controllable
+        if self.settings.display_mode == "borderless":
             return
         options = self._refresh_list()
         try:
@@ -644,12 +652,10 @@ class App:
         top = y1 - 98.0
         row_h = config.SETTINGS_ROW_HEIGHT
 
-        # Determine which rows to show based on display mode
-        # In borderless, refresh rate is not applicable (uses desktop)
-        show_refresh = self.settings.display_mode == "fullscreen"
-        row_ids = ("volume", "mute", "mode", "resolution", "vsync")
-        if show_refresh:
-            row_ids = ("volume", "mute", "mode", "resolution", "refresh", "vsync")
+        # Always show refresh row, but behavior differs by mode
+        # In borderless: follows desktop, not user controllable
+        # In windowed: user can set specific refresh rate
+        row_ids = ("volume", "mute", "mode", "resolution", "refresh", "vsync")
 
         rows: dict[str, tuple[float, float, float, float]] = {}
         for index, row_id in enumerate(row_ids):
@@ -692,6 +698,11 @@ class App:
         resolution_next = (x1 - 70.0, res_cy - 18.0, x1 - 32.0, res_cy + 18.0)
         resolution_value = (x1 - 274.0, res_cy - 14.0, x1 - 70.0, res_cy + 14.0)
 
+        ref_cy = centre(rows["refresh"])
+        refresh_prev = (x1 - 312.0, ref_cy - 18.0, x1 - 274.0, ref_cy + 18.0)
+        refresh_next = (x1 - 70.0, ref_cy - 18.0, x1 - 32.0, ref_cy + 18.0)
+        refresh_value = (x1 - 274.0, ref_cy - 14.0, x1 - 70.0, ref_cy + 14.0)
+
         layout = {
             "panel": (x0, y0, x1, y1),
             "rows": rows,
@@ -701,16 +712,12 @@ class App:
             "resolution_prev": resolution_prev,
             "resolution_next": resolution_next,
             "resolution_value": resolution_value,
+            "refresh_prev": refresh_prev,
+            "refresh_next": refresh_next,
+            "refresh_value": refresh_value,
         }
-
-        if show_refresh:
-            ref_cy = centre(rows["refresh"])
-            refresh_prev = (x1 - 312.0, ref_cy - 18.0, x1 - 274.0, ref_cy + 18.0)
-            refresh_next = (x1 - 70.0, ref_cy - 18.0, x1 - 32.0, ref_cy + 18.0)
-            refresh_value = (x1 - 274.0, ref_cy - 14.0, x1 - 70.0, ref_cy + 14.0)
-            layout["refresh_prev"] = refresh_prev
-            layout["refresh_next"] = refresh_next
-            layout["refresh_value"] = refresh_value
+        # Mark whether refresh is controllable (windowed only)
+        layout["refresh_controllable"] = (self.settings.display_mode == "windowed")
 
         return layout
 
@@ -739,7 +746,7 @@ class App:
                     return ("resolution_prev", None)
                 if self._inside(mx, my, layout["resolution_next"]):
                     return ("resolution_next", None)
-            if row_id == "refresh" and "refresh_prev" in layout:
+            if row_id == "refresh" and layout.get("refresh_controllable", False):
                 if self._inside(mx, my, layout["refresh_prev"]):
                     return ("refresh_prev", None)
                 if self._inside(mx, my, layout["refresh_next"]):
@@ -748,12 +755,8 @@ class App:
         return ("panel", None)
 
     def _settings_row_ids(self) -> tuple[str, ...]:
-        """Return row IDs in order, excluding refresh in borderless mode."""
-        show_refresh = self.settings.display_mode == "fullscreen"
-        base = ("volume", "mute", "mode", "resolution", "vsync")
-        if show_refresh:
-            base = ("volume", "mute", "mode", "resolution", "refresh", "vsync")
-        return base + ("back",)
+        """Return row IDs in order (always includes refresh)."""
+        return ("volume", "mute", "mode", "resolution", "refresh", "vsync", "back")
 
     def _settings_adjust(self, row_id: str, direction: int) -> None:
         if row_id == "volume":
@@ -765,7 +768,8 @@ class App:
         elif row_id == "resolution":
             self._cycle_resolution(direction)
         elif row_id == "refresh":
-            self._cycle_refresh(direction)
+            if self.settings.display_mode == "windowed":
+                self._cycle_refresh(direction)
         elif row_id == "vsync":
             self._toggle_setting_vsync()
 
@@ -836,11 +840,11 @@ class App:
             self._settings_row = rows.index("resolution")
             self._cycle_resolution(1)
             return
-        if kind == "refresh_prev" and "refresh" in rows:
+        if kind == "refresh_prev" and layout.get("refresh_controllable", False):
             self._settings_row = rows.index("refresh")
             self._cycle_refresh(-1)
             return
-        if kind == "refresh_next" and "refresh" in rows:
+        if kind == "refresh_next" and layout.get("refresh_controllable", False):
             self._settings_row = rows.index("refresh")
             self._cycle_refresh(1)
             return
@@ -1186,13 +1190,8 @@ class App:
                 yes, no = self._quit_prompt_buttons(width, height)
                 if clicked:
                     if self._inside(mx, my, yes):
-                        if self._pause_return in ("levels", "title"):
-                            # From levels or title: go to title screen
-                            self._quit_confirm = False
-                            self._start_transition(self._open_title)
-                        else:
-                            # From playing: quit the game
-                            glfw.set_window_should_close(self.window, True)
+                        # From any menu: quit the game
+                        glfw.set_window_should_close(self.window, True)
                     elif self._inside(mx, my, no):
                         self._quit_confirm = False
                     else:
@@ -2028,7 +2027,8 @@ class App:
                 0.72 if enabled else 0.18,
             )
 
-        # Refresh rate arrows only in fullscreen mode
+        # Refresh rate arrows only controllable in windowed mode
+        refresh_controllable = layout.get("refresh_controllable", False)
         if "refresh_prev" in layout:
             for key, direction in (
                 ("refresh_prev", -1),
@@ -2044,7 +2044,7 @@ class App:
                     5.0,
                     2.0,
                     ASH_SILVER,
-                    0.72,
+                    0.72 if refresh_controllable else 0.18,
                 )
 
         back = rows["back"]
@@ -2145,16 +2145,17 @@ class App:
             ASH_SILVER if resolution_enabled else UI_MUTED,
         )
 
-        # Refresh rate only in fullscreen mode
+        # Refresh rate - always shown, but dimmed in borderless (not controllable)
         if "refresh" in rows:
             refresh_rect = layout["refresh_value"]
             refresh_cy = (rows["refresh"][1] + rows["refresh"][3]) * 0.5
+            refresh_controllable = layout.get("refresh_controllable", False)
             self._draw_text_centred_at(
                 self._refresh_label(),
                 (refresh_rect[0] + refresh_rect[2]) * 0.5,
                 refresh_cy - 7.0,
                 2,
-                ASH_SILVER,
+                ASH_SILVER if refresh_controllable else UI_MUTED,
             )
 
         back = rows["back"]
@@ -2206,13 +2207,26 @@ class App:
                 label = self._bar_label(self._bar_hover)
                 rect = self._pause_bar_buttons(width, height).get(self._bar_hover)
                 if rect is not None:
-                    self._draw_text_centred_at(
-                        label,
-                        (rect[0] + rect[2]) * 0.5,
-                        height - config.UI_BAR_HEIGHT - 24.0,
-                        2,
-                        ASH_SILVER,
-                    )
+                    cx = (rect[0] + rect[2]) * 0.5
+                    # For right-side buttons, align label to left of icon; for left-side, right of icon
+                    if cx > width * 0.5:
+                        # Right side: right-align label to icon's left edge minus gap
+                        self._draw_text_right_at(
+                            label,
+                            rect[0] - 8.0,
+                            height - config.UI_BAR_HEIGHT - 24.0,
+                            2,
+                            ASH_SILVER,
+                        )
+                    else:
+                        # Left side: left-align label to icon's right edge plus gap
+                        self._draw_text_centred_at(
+                            label,
+                            cx,
+                            height - config.UI_BAR_HEIGHT - 24.0,
+                            2,
+                            ASH_SILVER,
+                        )
             if self._quit_confirm:
                 yes, no = self._quit_prompt_buttons(width, height)
                 cy = (yes[1] + yes[3]) * 0.5

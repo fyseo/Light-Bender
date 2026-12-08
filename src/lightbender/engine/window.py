@@ -138,20 +138,7 @@ def apply_display_settings(
     if glfw.get_window_monitor(window) is not None:
         glfw.set_window_monitor(window, None, 0, 0, width, height, 0)
 
-    if mode == "fullscreen":
-        chosen = _closest_mode(monitor, width, height, refresh_rate)
-        glfw.set_window_attrib(window, glfw.DECORATED, glfw.TRUE)
-        glfw.set_window_attrib(window, glfw.FLOATING, glfw.FALSE)
-        glfw.set_window_monitor(
-            window,
-            monitor,
-            0,
-            0,
-            chosen.width,
-            chosen.height,
-            chosen.refresh_rate,
-        )
-    elif mode == "borderless":
+    if mode == "borderless":
         current = glfw.get_video_mode(monitor)
         desk_width = current.size.width if current is not None else width
         desk_height = current.size.height if current is not None else height
@@ -160,6 +147,7 @@ def apply_display_settings(
         glfw.set_window_pos(window, 0, 0)
         glfw.set_window_size(window, desk_width, desk_height)
     else:
+        # windowed
         glfw.set_window_attrib(window, glfw.DECORATED, glfw.TRUE)
         glfw.set_window_attrib(window, glfw.FLOATING, glfw.FALSE)
         work = glfw.get_monitor_workarea(monitor)
