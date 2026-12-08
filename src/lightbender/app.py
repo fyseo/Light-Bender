@@ -11,6 +11,7 @@ F5 reload room and shaders, M mute audio, ESC back/pause menu.
 from __future__ import annotations
 
 import math
+import os
 import time
 
 import glfw
@@ -20,6 +21,13 @@ from OpenGL import GL
 
 from lightbender import config
 from lightbender.core.input import Input
+from lightbender.core.settings import (
+    DISPLAY_MODE_LABELS,
+    DISPLAY_MODES,
+    Settings,
+    load_settings,
+    save_settings,
+)
 from lightbender.engine.camera import Camera
 from lightbender.engine.gl import hex_rgb, install_debug_callback
 from lightbender.engine.mesh import (
@@ -33,7 +41,13 @@ from lightbender.engine.mesh import (
     make_shadow_cloak_pool,
     make_shadow_shard,
 )
-from lightbender.engine.window import create_window
+from lightbender.engine.window import (
+    apply_display_settings,
+    create_window,
+    primary_monitor,
+    refresh_options,
+    resolution_options,
+)
 from lightbender.engine.audio import Audio
 from lightbender.engine.text import TextRenderer
 from lightbender.game.level import load_room
@@ -133,7 +147,26 @@ def _make_hud_ring_mesh(segments: int = 64) -> Mesh:
 
 class App:
     def __init__(self) -> None:
-        self.window = create_window()
+        self.settings: Settings = load_settings()
+        # Headless captures and QA can force a windowed session without
+        # touching the persisted player setting.
+        if os.environ.get("LIGHTBENDER_WINDOWED", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        ):
+            self.settings.display_mode = "windowed"
+        self.window = create_window(
+            width=self.settings.window_width, height=self.settings.window_height
+        )
+        apply_display_settings(
+            self.window,
+            mode=self.settings.display_mode,
+            width=self.settings.window_width,
+            height=self.settings.window_height,
+            refresh_rate=self.settings.refresh_rate,
+            vsync=self.settings.vsync,
+        )
         install_debug_callback()
         self.input = Input(self.window)
 
@@ -142,6 +175,8 @@ class App:
         self.renderer.hud_show = 0.0
         self.text = TextRenderer(width, height)
         self.audio = Audio()
+        self.audio.set_volume(self.settings.master_volume)
+        self.audio.set_muted(self.settings.muted)
         self.audio.start_ambient()
         self._closed = False
         self.camera = Camera()
@@ -185,6 +220,11 @@ class App:
         self._title_elapsed: float = 0.0
         self._top_bar_open: float = 0.0
         self._quit_confirm: bool = False
+        self._settings_open: bool = False
+        self._settings_row: int = 0
+        self._settings_drag: bool = False
+        self._bar_hover: str = ""
+        self._monitor = primary_monitor()
         self._unlocked_rooms: int = 1
         self._completed_rooms: set[int] = set()
         self._room_names_cache: list[str] = self._load_sequence_names()
@@ -387,6 +427,7 @@ class App:
         self._intro_elapsed = 0.0
         self._intro_fade_out = 0.0
         self._quit_confirm = False
+        self._settings_open = False
         if self.state.state is not GameState.PLAYING:
             self.state.transition(GameState.PLAYING)
 
@@ -402,6 +443,8 @@ class App:
         self._ui_mode = "title"
         self._title_elapsed = 0.0
         self._quit_confirm = False
+        self._settings_open = False
+        self._bar_hover = ""
         self.camera.reveal_lift = 0.0
         self.renderer.screen_warn = 0.0
 
@@ -412,6 +455,8 @@ class App:
         self._pause_return = self._ui_mode
         self._ui_mode = "paused"
         self._quit_confirm = False
+        self._settings_open = False
+        self._bar_hover = ""
         if self._pause_return == "playing" and self.state.state is GameState.PLAYING:
             self.state.transition(GameState.PAUSED)
 
@@ -419,6 +464,9 @@ class App:
         """Close the top pause bar and return to the screen it covered."""
         self._ui_mode = self._pause_return
         self._quit_confirm = False
+        self._settings_open = False
+        self._settings_drag = False
+        self._bar_hover = ""
         if self.state.state is GameState.PAUSED:
             self.state.transition(GameState.PLAYING)
 
@@ -428,6 +476,376 @@ class App:
             self._open_title()
         else:
             self._open_levels_menu()
+
+    # -- display settings ----------------------------------------------------
+    def _resolution_list(self) -> list[tuple[int, int]]:
+        options = resolution_options(self._monitor)
+        current = (int(self.settings.window_width), int(self.settings.window_height))
+        if current not in options:
+            options.append(current)
+            options.sort(
+                key=lambda item: (item[0] * item[1], item[0], item[1]), reverse=True
+            )
+        return options
+
+    def _refresh_list(self) -> list[int]:
+        rates = refresh_options(
+            self._monitor,
+            int(self.settings.window_width),
+            int(self.settings.window_height),
+        )
+        return [0, *rates]
+
+    def _resolution_label(self) -> str:
+        if self.settings.display_mode == "borderless":
+            return "DESKTOP"
+        return f"{self.settings.window_width} X {self.settings.window_height}"
+
+    def _refresh_label(self) -> str:
+        if self.settings.display_mode != "fullscreen":
+            return "DESKTOP"
+        rate = self.settings.refresh_rate
+        return "AUTO" if rate <= 0 else f"{rate} HZ"
+
+    def _apply_settings_display(self) -> None:
+        width, height = apply_display_settings(
+            self.window,
+            mode=self.settings.display_mode,
+            width=self.settings.window_width,
+            height=self.settings.window_height,
+            refresh_rate=self.settings.refresh_rate,
+            vsync=self.settings.vsync,
+        )
+        self.renderer.resize(width, height)
+        self.text.resize(width, height)
+        save_settings(self.settings)
+
+    def _cycle_resolution(self, direction: int) -> None:
+        if self.settings.display_mode == "borderless":
+            return
+        options = self._resolution_list()
+        current = (int(self.settings.window_width), int(self.settings.window_height))
+        try:
+            index = options.index(current)
+        except ValueError:
+            index = 0
+        width, height = options[(index + direction) % len(options)]
+        self.settings.window_width = width
+        self.settings.window_height = height
+        self.settings.refresh_rate = 0
+        self._apply_settings_display()
+
+    def _cycle_refresh(self, direction: int) -> None:
+        if self.settings.display_mode != "fullscreen":
+            return
+        options = self._refresh_list()
+        try:
+            index = options.index(int(self.settings.refresh_rate))
+        except ValueError:
+            index = 0
+        self.settings.refresh_rate = options[(index + direction) % len(options)]
+        self._apply_settings_display()
+
+    def _cycle_display_mode(self, direction: int) -> None:
+        index = DISPLAY_MODES.index(self.settings.display_mode)
+        self.settings.display_mode = DISPLAY_MODES[
+            (index + direction) % len(DISPLAY_MODES)
+        ]
+        self._apply_settings_display()
+
+    def _set_master_volume(self, volume: float, *, save: bool = True) -> None:
+        self.settings.master_volume = min(1.0, max(0.0, float(volume)))
+        self.audio.set_volume(self.settings.master_volume)
+        if save:
+            save_settings(self.settings)
+
+    def _toggle_setting_mute(self) -> None:
+        self.settings.muted = not self.settings.muted
+        self.audio.set_muted(self.settings.muted)
+        save_settings(self.settings)
+
+    def _toggle_setting_vsync(self) -> None:
+        self.settings.vsync = not self.settings.vsync
+        self._apply_settings_display()
+
+    def _open_settings(self) -> None:
+        self._settings_open = True
+        self._settings_row = 0
+        self._settings_drag = False
+        self._quit_confirm = False
+        self._bar_hover = ""
+
+    def _close_settings(self) -> None:
+        self._settings_open = False
+        self._settings_drag = False
+        save_settings(self.settings)
+
+    # -- pause bar -----------------------------------------------------------
+    def _pause_bar_buttons(self, width: int, height: int) -> dict[str, tuple[float, float, float, float]]:
+        """Return icon hit rectangles for the open top bar."""
+        cy = height - config.UI_BAR_HEIGHT * 0.5
+        half = config.UI_ICON_BUTTON * 0.5
+        buttons: dict[str, tuple[float, float, float, float]] = {}
+
+        x = 34.0
+
+        def add_left(name: str) -> None:
+            nonlocal x
+            buttons[name] = (x - half, cy - half, x + half, cy + half)
+            x += config.UI_ICON_SPACING
+
+        add_left("close")
+        if self._pause_return == "playing":
+            add_left("restart")
+        add_left("settings")
+
+        x = width - 34.0
+
+        def add_right(name: str) -> None:
+            nonlocal x
+            buttons[name] = (x - half, cy - half, x + half, cy + half)
+            x -= config.UI_ICON_SPACING
+
+        if self._pause_return == "playing":
+            add_right("quit")
+            add_right("leave")
+        else:
+            add_right("quit")
+        return buttons
+
+    def _bar_label(self, name: str) -> str:
+        if name == "close":
+            return "RESUME" if self._pause_return == "playing" else "BACK"
+        return {
+            "restart": "RESTART",
+            "settings": "SETTINGS",
+            "leave": "LEAVE LEVEL",
+            "quit": "QUIT",
+        }.get(name, name.upper())
+
+    def _quit_prompt_buttons(self, width: int, height: int):
+        """Return the YES/NO rectangles for the quit confirmation strip."""
+        cy = height - config.UI_BAR_HEIGHT - 86.0
+        yes = (width * 0.5 - 118.0, cy - 20.0, width * 0.5 - 30.0, cy + 20.0)
+        no = (width * 0.5 + 30.0, cy - 20.0, width * 0.5 + 118.0, cy + 20.0)
+        return yes, no
+
+    # -- settings panel layout ----------------------------------------------
+    def _settings_layout(self, width: int, height: int) -> dict:
+        panel_w = min(config.SETTINGS_PANEL_WIDTH, width - 96.0)
+        panel_h = min(config.SETTINGS_PANEL_HEIGHT, height - 96.0)
+        x0 = (width - panel_w) * 0.5
+        y0 = (height - panel_h) * 0.5
+        x1 = x0 + panel_w
+        y1 = y0 + panel_h
+
+        top = y1 - 98.0
+        row_h = config.SETTINGS_ROW_HEIGHT
+        rows: dict[str, tuple[float, float, float, float]] = {}
+        for index, row_id in enumerate(
+            ("volume", "mute", "mode", "resolution", "refresh", "vsync")
+        ):
+            ry1 = top - index * row_h
+            ry0 = ry1 - row_h
+            rows[row_id] = (x0 + 26.0, ry0, x1 - 26.0, ry1)
+
+        back_w = 180.0
+        back_h = 44.0
+        rows["back"] = (
+            (x0 + x1) * 0.5 - back_w * 0.5,
+            y0 + 26.0,
+            (x0 + x1) * 0.5 + back_w * 0.5,
+            y0 + 26.0 + back_h,
+        )
+
+        def centre(rect) -> float:
+            return (rect[1] + rect[3]) * 0.5
+
+        chip_w = 126.0
+        chip_gap = 6.0
+        chip_h = 34.0
+        total = chip_w * len(DISPLAY_MODES) + chip_gap * (len(DISPLAY_MODES) - 1)
+        chip_x = x1 - 30.0 - total
+        mode_cy = centre(rows["mode"])
+        chips: dict[str, tuple[float, float, float, float]] = {}
+        for index, mode in enumerate(DISPLAY_MODES):
+            left = chip_x + index * (chip_w + chip_gap)
+            chips[mode] = (left, mode_cy - chip_h * 0.5, left + chip_w, mode_cy + chip_h * 0.5)
+
+        def toggle(row_id: str):
+            cy = centre(rows[row_id])
+            return (x1 - 126.0, cy - 16.0, x1 - 70.0, cy + 16.0)
+
+        volume_y = centre(rows["volume"])
+        volume = (x0 + 306.0, volume_y - 3.0, x1 - 150.0, volume_y + 3.0)
+
+        res_cy = centre(rows["resolution"])
+        resolution_prev = (x1 - 312.0, res_cy - 18.0, x1 - 274.0, res_cy + 18.0)
+        resolution_next = (x1 - 70.0, res_cy - 18.0, x1 - 32.0, res_cy + 18.0)
+        resolution_value = (x1 - 274.0, res_cy - 14.0, x1 - 70.0, res_cy + 14.0)
+
+        ref_cy = centre(rows["refresh"])
+        refresh_prev = (x1 - 312.0, ref_cy - 18.0, x1 - 274.0, ref_cy + 18.0)
+        refresh_next = (x1 - 70.0, ref_cy - 18.0, x1 - 32.0, ref_cy + 18.0)
+        refresh_value = (x1 - 274.0, ref_cy - 14.0, x1 - 70.0, ref_cy + 14.0)
+
+        return {
+            "panel": (x0, y0, x1, y1),
+            "rows": rows,
+            "chips": chips,
+            "toggles": {"mute": toggle("mute"), "vsync": toggle("vsync")},
+            "volume": volume,
+            "resolution_prev": resolution_prev,
+            "resolution_next": resolution_next,
+            "resolution_value": resolution_value,
+            "refresh_prev": refresh_prev,
+            "refresh_next": refresh_next,
+            "refresh_value": refresh_value,
+        }
+
+    @staticmethod
+    def _inside(mx: float, my: float, rect) -> bool:
+        return rect[0] <= mx <= rect[2] and rect[1] <= my <= rect[3]
+
+    def _settings_hit(self, layout: dict, mx: float, my: float) -> tuple[str, object]:
+        if not self._inside(mx, my, layout["panel"]):
+            return ("outside", None)
+        for row_id, rect in layout["rows"].items():
+            if not self._inside(mx, my, rect):
+                continue
+            if row_id == "volume" and self._inside(mx, my, layout["volume"]):
+                return ("volume", layout["volume"])
+            if row_id in ("mute", "vsync") and self._inside(
+                mx, my, layout["toggles"][row_id]
+            ):
+                return (row_id, None)
+            if row_id == "mode":
+                for mode, chip in layout["chips"].items():
+                    if self._inside(mx, my, chip):
+                        return ("mode", mode)
+            if row_id == "resolution":
+                if self._inside(mx, my, layout["resolution_prev"]):
+                    return ("resolution_prev", None)
+                if self._inside(mx, my, layout["resolution_next"]):
+                    return ("resolution_next", None)
+            if row_id == "refresh":
+                if self._inside(mx, my, layout["refresh_prev"]):
+                    return ("refresh_prev", None)
+                if self._inside(mx, my, layout["refresh_next"]):
+                    return ("refresh_next", None)
+            return ("row", row_id)
+        return ("panel", None)
+
+    def _settings_row_ids(self) -> tuple[str, ...]:
+        return ("volume", "mute", "mode", "resolution", "refresh", "vsync", "back")
+
+    def _settings_adjust(self, row_id: str, direction: int) -> None:
+        if row_id == "volume":
+            self._set_master_volume(self.settings.master_volume + 0.05 * direction)
+        elif row_id == "mute":
+            self._toggle_setting_mute()
+        elif row_id == "mode":
+            self._cycle_display_mode(direction)
+        elif row_id == "resolution":
+            self._cycle_resolution(direction)
+        elif row_id == "refresh":
+            self._cycle_refresh(direction)
+        elif row_id == "vsync":
+            self._toggle_setting_vsync()
+
+    def _settings_activate(self, row_id: str) -> None:
+        if row_id in ("mute", "vsync", "mode", "resolution", "refresh"):
+            self._settings_adjust(row_id, 1)
+        elif row_id == "back":
+            self._close_settings()
+
+    def _update_settings_panel(
+        self,
+        width: int,
+        height: int,
+        mx: float,
+        my: float,
+        clicked: bool,
+    ) -> None:
+        """Handle keyboard and pointer input for the centered settings panel."""
+        layout = self._settings_layout(width, height)
+        rows = self._settings_row_ids()
+
+        if self._settings_drag:
+            if self.input.mouse_down(glfw.MOUSE_BUTTON_LEFT):
+                self._set_volume_from_pointer(mx, layout)
+                return
+            self._settings_drag = False
+            save_settings(self.settings)
+
+        if self.input.pressed(glfw.KEY_UP):
+            self._settings_row = (self._settings_row - 1) % len(rows)
+        if self.input.pressed(glfw.KEY_DOWN):
+            self._settings_row = (self._settings_row + 1) % len(rows)
+        row_id = rows[self._settings_row]
+        if self.input.pressed(glfw.KEY_LEFT):
+            self._settings_adjust(row_id, -1)
+        if self.input.pressed(glfw.KEY_RIGHT):
+            self._settings_adjust(row_id, 1)
+        if self.input.pressed(glfw.KEY_ENTER) or self.input.pressed(glfw.KEY_SPACE):
+            self._settings_activate(row_id)
+
+        if not clicked:
+            return
+
+        kind, value = self._settings_hit(layout, mx, my)
+        if kind == "outside":
+            self._close_settings()
+            return
+        if kind == "volume":
+            self._settings_row = rows.index("volume")
+            self._settings_drag = True
+            self._set_volume_from_pointer(mx, layout)
+            return
+        if kind in ("mute", "vsync"):
+            self._settings_row = rows.index(kind)
+            self._settings_adjust(kind, 1)
+            return
+        if kind == "mode" and isinstance(value, str):
+            self._settings_row = rows.index("mode")
+            if value != self.settings.display_mode:
+                self.settings.display_mode = value
+                self._apply_settings_display()
+            return
+        if kind == "resolution_prev":
+            self._settings_row = rows.index("resolution")
+            self._cycle_resolution(-1)
+            return
+        if kind == "resolution_next":
+            self._settings_row = rows.index("resolution")
+            self._cycle_resolution(1)
+            return
+        if kind == "refresh_prev":
+            self._settings_row = rows.index("refresh")
+            self._cycle_refresh(-1)
+            return
+        if kind == "refresh_next":
+            self._settings_row = rows.index("refresh")
+            self._cycle_refresh(1)
+            return
+        if kind == "row" and isinstance(value, str):
+            if value in rows:
+                self._settings_row = rows.index(value)
+            if value == "back":
+                self._close_settings()
+                return
+            if value in ("mute", "vsync", "mode", "resolution", "refresh"):
+                self._settings_adjust(value, 1)
+            elif value == "volume":
+                self._settings_drag = True
+                self._set_volume_from_pointer(mx, layout)
+
+    def _set_volume_from_pointer(self, mx: float, layout: dict) -> None:
+        x0, _, x1, _ = layout["volume"]
+        if x1 <= x0:
+            return
+        self._set_master_volume((mx - x0) / (x1 - x0), save=False)
+
 
     def _load_room(self, index: int) -> None:
         """Load `config.ROOM_SEQUENCE[index]` and rebuild its world and visuals."""
@@ -482,6 +900,8 @@ class App:
     def _open_levels_menu(self) -> None:
         self._ui_mode = "levels"
         self._quit_confirm = False
+        self._settings_open = False
+        self._bar_hover = ""
         self._grabbing = False
         self.camera.reveal_lift = 0.0
         self.renderer.screen_warn = 0.0
@@ -571,6 +991,8 @@ class App:
             print(f"[debug] god mode {'on' if self.god_mode else 'off'}")
         if self.input.pressed(glfw.KEY_M):
             muted = self.audio.toggle_mute()
+            self.settings.muted = muted
+            save_settings(self.settings)
             print(f"[audio] {'muted' if muted else 'unmuted'}")
         if self._ui_mode == "playing" and self.input.pressed(glfw.KEY_N):
             self._skip_room()
@@ -623,7 +1045,12 @@ class App:
             if self._ui_mode == "playing":
                 self._open_pause()
             elif self._ui_mode == "paused":
-                self._resume_pause()
+                if self._settings_open:
+                    self._close_settings()
+                elif self._quit_confirm:
+                    self._quit_confirm = False
+                else:
+                    self._resume_pause()
             elif self._ui_mode == "level_intro":
                 self._start_transition(self._leave_intro)
             elif self._ui_mode == "levels":
@@ -722,38 +1149,56 @@ class App:
                 menu_veil = config.MENU_VEIL
             else:
                 menu_veil = 0.26 * self._top_bar_open
+            if self._settings_open:
+                menu_veil = max(menu_veil, 0.62)
             self.renderer.ui_veil = max(self._fade_alpha, menu_veil)
             self.renderer.ui_prompt_pulse = 0.0
+
+            if self._settings_open:
+                self._update_settings_panel(width, height, mx, my, clicked)
+                self.input.end_frame()
+                return
+
+            if self._quit_confirm:
+                yes, no = self._quit_prompt_buttons(width, height)
+                if clicked:
+                    if self._inside(mx, my, yes):
+                        glfw.set_window_should_close(self.window, True)
+                    elif self._inside(mx, my, no):
+                        self._quit_confirm = False
+                    else:
+                        self._quit_confirm = False
+                self.input.end_frame()
+                return
 
             if self.input.pressed(glfw.KEY_P) or self.input.pressed(glfw.KEY_ENTER):
                 self._resume_pause()
                 self.input.end_frame()
                 return
 
+            buttons = self._pause_bar_buttons(width, height)
+            in_bar = my >= height - config.UI_BAR_HEIGHT
+            self._bar_hover = ""
+            if in_bar:
+                for name, rect in buttons.items():
+                    if self._inside(mx, my, rect):
+                        self._bar_hover = name
+                        break
+
             if clicked:
-                in_bar = my >= height - 56.0
-                if not in_bar:
+                if self._bar_hover == "close":
                     self._resume_pause()
-                else:
-                    # Top bar click zones: left X (20..62), RESTART (84..210), SOUND (230..385), right LEAVE/QUIT
-                    if 16.0 <= mx <= 64.0:
-                        self._resume_pause()
-                    elif self._pause_return == "playing" and 80.0 <= mx <= 216.0:
-                        self._restart()
-                        self._ui_mode = "playing"
-                    elif (225.0 if self._pause_return == "playing" else 80.0) <= mx <= (395.0 if self._pause_return == "playing" else 255.0):
-                        muted = self.audio.toggle_mute()
-                        print(f"[audio] {'muted' if muted else 'unmuted'}")
-                    elif self._pause_return == "playing" and mx >= width - 190.0:
-                        self._start_transition(self._open_levels_menu)
-                    elif self._pause_return in ("levels", "title"):
-                        if self._quit_confirm:
-                            if width - 170.0 <= mx <= width - 95.0:
-                                glfw.set_window_should_close(self.window, True)
-                            elif width - 90.0 <= mx <= width - 18.0:
-                                self._quit_confirm = False
-                        elif mx >= width - 140.0:
-                            self._quit_confirm = True
+                elif self._bar_hover == "restart":
+                    self._restart()
+                    self._ui_mode = "playing"
+                elif self._bar_hover == "settings":
+                    self._open_settings()
+                elif self._bar_hover == "leave":
+                    self._start_transition(self._open_levels_menu)
+                elif self._bar_hover == "quit":
+                    self._quit_confirm = True
+                elif not in_bar:
+                    self._resume_pause()
             self.input.end_frame()
             return
 
@@ -1264,8 +1709,9 @@ class App:
             self.debug_lines.draw(self.camera.view(), self.camera.projection(aspect))
 
         self.text.resize(width, height)
+        self._draw_ui_shapes(width, height)
         self._draw_minimal_ui_text(width, height)
-        if self.audio.muted:
+        if self.audio.muted and not self._settings_open:
             self._draw_right_aligned_text("AUDIO MUTED", 108.0, 2, CYAN)
         if self.god_mode and self.state.state is not GameState.VICTORY:
             self._draw_right_aligned_text("GOD MODE", height - 34.0, 2, HOT)
@@ -1379,6 +1825,299 @@ class App:
                 instance.color = color
                 instance.emissive = 2.0 if core.ready else 0.12
 
+    def _draw_ui_shapes(self, width: int, height: int) -> None:
+        """Draw pause-bar icons and the settings panel with procedural shapes."""
+        ui = self.renderer.ui_shapes
+        ui.begin()
+        if self._ui_mode == "paused" or self.state.state is GameState.PAUSED:
+            self._draw_pause_bar_shapes(ui, width, height)
+        ui.draw(width, height)
+
+    def _draw_pause_bar_shapes(self, ui, width: int, height: int) -> None:
+        alpha = min(1.0, max(0.0, self._top_bar_open))
+        if alpha > 0.02:
+            for name, rect in self._pause_bar_buttons(width, height).items():
+                self._draw_bar_icon(ui, name, rect, alpha)
+        if self._quit_confirm:
+            self._draw_quit_prompt_shapes(ui, width, height)
+        if self._settings_open:
+            self._draw_settings_shapes(ui, width, height)
+
+    def _draw_bar_icon(self, ui, name: str, rect, alpha: float) -> None:
+        cx = (rect[0] + rect[2]) * 0.5
+        cy = (rect[1] + rect[3]) * 0.5
+        colour = ASH_SILVER
+        if self._bar_hover == name:
+            ui.rect(
+                rect[0] - 5.0,
+                rect[1] - 5.0,
+                rect[2] + 5.0,
+                rect[3] + 5.0,
+                (0.55, 0.60, 0.68),
+                0.12 * alpha,
+            )
+        if name == "close":
+            ui.line(cx - 7.0, cy - 7.0, cx + 7.0, cy + 7.0, 2.0, colour, alpha)
+            ui.line(cx - 7.0, cy + 7.0, cx + 7.0, cy - 7.0, 2.0, colour, alpha)
+        elif name == "restart":
+            start = math.radians(40.0)
+            end = math.radians(320.0)
+            ui.ring(cx, cy, 8.0, 2.0, colour, alpha, segments=28, start=start, end=end)
+            ex = cx + 8.0 * math.cos(end)
+            ey = cy + 8.0 * math.sin(end)
+            tx = ex + 4.5 * -math.sin(end)
+            ty = ey + 4.5 * math.cos(end)
+            ux, uy = -math.cos(end), -math.sin(end)
+            ui.line(tx, ty, ex + ux * 3.4, ey + uy * 3.4, 2.0, colour, alpha)
+            ui.line(tx, ty, ex - ux * 3.4, ey - uy * 3.4, 2.0, colour, alpha)
+        elif name == "settings":
+            ui.ring(cx, cy, 6.2, 2.0, colour, alpha, segments=24)
+            for tooth in range(8):
+                angle = math.tau * tooth / 8.0
+                ui.line(
+                    cx + 6.8 * math.cos(angle),
+                    cy + 6.8 * math.sin(angle),
+                    cx + 9.6 * math.cos(angle),
+                    cy + 9.6 * math.sin(angle),
+                    2.2,
+                    colour,
+                    alpha,
+                )
+            ui.circle(cx, cy, 1.8, colour, alpha, segments=12)
+        elif name == "leave":
+            ui.line(cx - 9.0, cy - 8.0, cx - 9.0, cy + 8.0, 2.0, colour, alpha)
+            ui.line(cx - 9.0, cy + 8.0, cx + 2.0, cy + 8.0, 2.0, colour, alpha)
+            ui.line(cx - 9.0, cy - 8.0, cx + 2.0, cy - 8.0, 2.0, colour, alpha)
+            ui.line(cx - 3.0, cy, cx + 9.0, cy, 2.0, colour, alpha)
+            ui.line(cx + 9.0, cy, cx + 4.0, cy + 4.0, 2.0, colour, alpha)
+            ui.line(cx + 9.0, cy, cx + 4.0, cy - 4.0, 2.0, colour, alpha)
+        elif name == "quit":
+            ui.ring(
+                cx,
+                cy - 1.0,
+                7.0,
+                2.0,
+                colour,
+                alpha,
+                segments=26,
+                start=math.radians(55.0),
+                end=math.radians(305.0),
+            )
+            ui.line(cx, cy + 2.0, cx, cy + 10.0, 2.0, colour, alpha)
+
+    def _draw_quit_prompt_shapes(self, ui, width: int, height: int) -> None:
+        yes, no = self._quit_prompt_buttons(width, height)
+        top = max(yes[3], no[3]) + 38.0
+        bottom = min(yes[1], no[1]) - 18.0
+        strip = (width * 0.5 - 300.0, bottom, width * 0.5 + 300.0, top)
+        ui.rect(*strip, (0.024, 0.030, 0.042), 0.94)
+        ui.frame(*strip, 1.4, ASH_SILVER, 0.35)
+        for rect, active in ((yes, False), (no, False)):
+            ui.rect(*rect, (0.55, 0.60, 0.68), 0.10)
+            ui.frame(*rect, 1.4, ASH_SILVER, 0.45)
+
+    def _draw_settings_shapes(self, ui, width: int, height: int) -> None:
+        layout = self._settings_layout(width, height)
+        x0, y0, x1, y1 = layout["panel"]
+        ui.rect(0.0, 0.0, width, height, (0.0, 0.0, 0.0), 0.24)
+        ui.rect(x0, y0, x1, y1, (0.024, 0.030, 0.042), 0.97)
+        ui.frame(x0, y0, x1, y1, 1.5, ASH_SILVER, 0.42)
+        ui.line(x0 + 26.0, y1 - 62.0, x1 - 26.0, y1 - 62.0, 1.0, ASH_SILVER, 0.28)
+
+        rows = layout["rows"]
+        for row_id, rect in rows.items():
+            if row_id == "back":
+                continue
+            ui.line(rect[0], rect[1], rect[2], rect[1], 1.0, ASH_SILVER, 0.06)
+
+        row_ids = self._settings_row_ids()
+        selected = rows[row_ids[self._settings_row]]
+        ui.rect(
+            selected[0] - 10.0,
+            selected[1] + 3.0,
+            selected[2] + 8.0,
+            selected[3] - 3.0,
+            (0.55, 0.60, 0.68),
+            0.055,
+        )
+        ui.rect(
+            selected[0] - 10.0,
+            selected[1] + 7.0,
+            selected[0] - 8.0,
+            selected[3] - 7.0,
+            ASH_SILVER,
+            0.55,
+        )
+
+        vx0, vy0, vx1, vy1 = layout["volume"]
+        mid = (vy0 + vy1) * 0.5
+        ui.rect(vx0, mid - 2.0, vx1, mid + 2.0, (0.55, 0.60, 0.68), 0.24)
+        knob_x = vx0 + (vx1 - vx0) * self.settings.master_volume
+        ui.rect(vx0, mid - 2.0, knob_x, mid + 2.0, ASH_SILVER, 0.80)
+        ui.circle(knob_x, mid, 6.0, ASH_SILVER, 0.95, segments=16)
+
+        for row_id, on in (
+            ("mute", self.settings.muted),
+            ("vsync", self.settings.vsync),
+        ):
+            tx0, ty0, tx1, ty1 = layout["toggles"][row_id]
+            cy = (ty0 + ty1) * 0.5
+            radius = (ty1 - ty0) * 0.5
+            if on:
+                ui.rect(tx0 + radius, ty0, tx1 - radius, ty1, ASH_SILVER, 0.62)
+                ui.circle(tx0 + radius, cy, radius, ASH_SILVER, 0.62, segments=14)
+                ui.circle(tx1 - radius, cy, radius, ASH_SILVER, 0.62, segments=14)
+                ui.circle(tx1 - radius, cy, radius - 4.0, (0.04, 0.05, 0.07), 0.95, segments=14)
+            else:
+                ui.frame(tx0, ty0, tx1, ty1, 1.3, ASH_SILVER, 0.32)
+                ui.circle(tx0 + radius, cy, radius - 5.0, ASH_SILVER, 0.35, segments=12)
+
+        for mode, chip in layout["chips"].items():
+            active = self.settings.display_mode == mode
+            if active:
+                ui.rect(*chip, ASH_SILVER, 0.12)
+                ui.rect(chip[0], chip[1], chip[2], chip[1] + 2.0, ASH_SILVER, 0.70)
+            ui.frame(*chip, 1.2, ASH_SILVER, 0.45 if active else 0.18)
+
+        for key, direction in (
+            ("resolution_prev", -1),
+            ("resolution_next", 1),
+            ("refresh_prev", -1),
+            ("refresh_next", 1),
+        ):
+            rect = layout[key]
+            cx = (rect[0] + rect[2]) * 0.5
+            cy = (rect[1] + rect[3]) * 0.5
+            enabled = self.settings.display_mode != "borderless"
+            if key.startswith("refresh"):
+                enabled = self.settings.display_mode == "fullscreen"
+            ui.arrow(
+                cx,
+                cy,
+                direction,
+                5.0,
+                2.0,
+                ASH_SILVER,
+                0.72 if enabled else 0.18,
+            )
+
+        back = rows["back"]
+        ui.rect(*back, ASH_SILVER, 0.08)
+        ui.frame(*back, 1.3, ASH_SILVER, 0.42)
+
+    def _draw_text_centred_at(
+        self,
+        text: str,
+        centre_x: float,
+        y: float,
+        size: int,
+        color: tuple[float, float, float],
+    ) -> None:
+        """Draw one bitmap-font line centred on an arbitrary x coordinate."""
+        x = centre_x - len(text) * 6 * size * 0.5
+        self.text.draw(text, max(0.0, x), y, size, color)
+
+    def _draw_text_right_at(
+        self,
+        text: str,
+        right_x: float,
+        y: float,
+        size: int,
+        color: tuple[float, float, float],
+    ) -> None:
+        """Draw one bitmap-font line ending at an arbitrary x coordinate."""
+        self.text.draw(text, right_x - len(text) * 6 * size, y, size, color)
+
+    def _draw_settings_text(self, width: int, height: int) -> None:
+        """Draw labels and values for the settings panel."""
+        layout = self._settings_layout(width, height)
+        x0, y0, x1, y1 = layout["panel"]
+        self._draw_centered_text("SETTINGS", y1 - 42.0, 3, ASH_SILVER)
+        self._draw_text_right_at("ESC  BACK", x1 - 30.0, y1 - 36.0, 2, UI_MUTED)
+
+        rows = layout["rows"]
+        row_ids = self._settings_row_ids()
+        selected = row_ids[self._settings_row]
+        labels = {
+            "volume": "MASTER VOLUME",
+            "mute": "MUTE",
+            "mode": "DISPLAY MODE",
+            "resolution": "RESOLUTION",
+            "refresh": "REFRESH RATE",
+            "vsync": "VSYNC",
+        }
+        for row_id, label in labels.items():
+            rect = rows[row_id]
+            cy = (rect[1] + rect[3]) * 0.5
+            colour = ASH_SILVER if row_id == selected else UI_MUTED
+            self.text.draw(label, x0 + 38.0, cy - 7.0, 2, colour)
+
+        volume_cy = (rows["volume"][1] + rows["volume"][3]) * 0.5
+        # The 5x7 atlas has no '%' glyph, so show a bare integer percentage.
+        self._draw_text_right_at(
+            f"{round(self.settings.master_volume * 100):d}",
+            x1 - 36.0,
+            volume_cy - 7.0,
+            2,
+            ASH_SILVER,
+        )
+
+        for row_id, on in (
+            ("mute", self.settings.muted),
+            ("vsync", self.settings.vsync),
+        ):
+            toggle = layout["toggles"][row_id]
+            cy = (rows[row_id][1] + rows[row_id][3]) * 0.5
+            self._draw_text_right_at(
+                "ON" if on else "OFF",
+                toggle[0] - 14.0,
+                cy - 7.0,
+                2,
+                ASH_SILVER if on else UI_MUTED,
+            )
+
+        mode_cy = (rows["mode"][1] + rows["mode"][3]) * 0.5
+        for mode, chip in layout["chips"].items():
+            active = self.settings.display_mode == mode
+            self._draw_text_centred_at(
+                DISPLAY_MODE_LABELS[mode],
+                (chip[0] + chip[2]) * 0.5,
+                mode_cy - 7.0,
+                2,
+                ASH_SILVER if active else UI_MUTED,
+            )
+
+        resolution_rect = layout["resolution_value"]
+        resolution_cy = (rows["resolution"][1] + rows["resolution"][3]) * 0.5
+        resolution_enabled = self.settings.display_mode != "borderless"
+        self._draw_text_centred_at(
+            self._resolution_label(),
+            (resolution_rect[0] + resolution_rect[2]) * 0.5,
+            resolution_cy - 7.0,
+            2,
+            ASH_SILVER if resolution_enabled else UI_MUTED,
+        )
+
+        refresh_rect = layout["refresh_value"]
+        refresh_cy = (rows["refresh"][1] + rows["refresh"][3]) * 0.5
+        refresh_enabled = self.settings.display_mode == "fullscreen"
+        self._draw_text_centred_at(
+            self._refresh_label(),
+            (refresh_rect[0] + refresh_rect[2]) * 0.5,
+            refresh_cy - 7.0,
+            2,
+            ASH_SILVER if refresh_enabled else UI_MUTED,
+        )
+
+        back = rows["back"]
+        self._draw_text_centred_at(
+            "BACK",
+            (back[0] + back[2]) * 0.5,
+            (back[1] + back[3]) * 0.5 - 7.0,
+            2,
+            ASH_SILVER,
+        )
+
     def _draw_minimal_ui_text(self, width: int, height: int) -> None:
         """Render minimalist Monument Valley typography for title, intro, pause bar, levels, and ending."""
         if self._ui_mode == "title":
@@ -1412,20 +2151,26 @@ class App:
             return
 
         if self._ui_mode == "paused":
-            bar_y = height - 36.0
-            self.text.draw("X", 30.0, bar_y, 3, ASH_SILVER)
-            if self._pause_return == "playing":
-                self.text.draw("RESTART", 92.0, bar_y, 2, UI_MUTED)
-                snd = "MUTED" if self.audio.muted else "SOUND ON"
-                self.text.draw(snd, 236.0, bar_y, 2, UI_MUTED)
-                self._draw_right_aligned_text("LEAVE LEVEL", bar_y, 2, ASH_SILVER)
-            else:
-                snd = "MUTED" if self.audio.muted else "SOUND ON"
-                self.text.draw(snd, 92.0, bar_y, 2, UI_MUTED)
-                if self._quit_confirm:
-                    self._draw_right_aligned_text("QUIT?   YES   NO", bar_y, 2, UI_AMBER)
-                else:
-                    self._draw_right_aligned_text("QUIT", bar_y, 2, ASH_SILVER)
+            if self._settings_open:
+                self._draw_settings_text(width, height)
+                return
+            if self._bar_hover and not self._quit_confirm:
+                label = self._bar_label(self._bar_hover)
+                rect = self._pause_bar_buttons(width, height).get(self._bar_hover)
+                if rect is not None:
+                    self._draw_text_centred_at(
+                        label,
+                        (rect[0] + rect[2]) * 0.5,
+                        height - config.UI_BAR_HEIGHT - 24.0,
+                        2,
+                        ASH_SILVER,
+                    )
+            if self._quit_confirm:
+                yes, no = self._quit_prompt_buttons(width, height)
+                cy = (yes[1] + yes[3]) * 0.5
+                self._draw_centered_text("QUIT TO DESKTOP?", cy + 32.0, 2, UI_AMBER)
+                self._draw_text_centred_at("YES", (yes[0] + yes[2]) * 0.5, cy - 7.0, 2, ASH_SILVER)
+                self._draw_text_centred_at("NO", (no[0] + no[2]) * 0.5, cy - 7.0, 2, ASH_SILVER)
             return
 
         if self._ui_mode == "levels":

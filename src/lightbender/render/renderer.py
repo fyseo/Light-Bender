@@ -16,6 +16,7 @@ from lightbender.engine.gl import hex_rgb
 from lightbender.engine.mesh import ScreenQuad
 from lightbender.engine.shader import Shader
 from lightbender.render.lightmap import LightmapSystem
+from lightbender.render.ui_overlay import UiShapes
 
 
 @dataclass(slots=True)
@@ -43,6 +44,7 @@ class Renderer:
         self.bloom_a = ColorTarget(self.width // 2, self.height // 2)
         self.bloom_b = ColorTarget(self.width // 2, self.height // 2)
         self.quad = ScreenQuad()
+        self.ui_shapes = UiShapes()
 
         shader_dir = config.SHADER_DIR / "core"
         self.sh_geometry = Shader(shader_dir / "geometry.vert", shader_dir / "geometry.frag")
@@ -167,6 +169,7 @@ class Renderer:
             self.sh_composite,
         ):
             shader.reload()
+        self.ui_shapes.reload_shaders()
 
     def resize(self, width: int, height: int) -> None:
         width, height = max(1, width), max(1, height)

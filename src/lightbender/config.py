@@ -37,6 +37,13 @@ TITLE_VEIL = 1.0
 MENU_VEIL = 0.72
 INTRO_VEIL = 0.30
 TITLE_TEXT_FADE_TIME = 0.9
+# Pause bar and settings panel geometry (pixels).
+UI_BAR_HEIGHT = 56.0
+UI_ICON_BUTTON = 32.0
+UI_ICON_SPACING = 46.0
+SETTINGS_PANEL_WIDTH = 720.0
+SETTINGS_PANEL_HEIGHT = 540.0
+SETTINGS_ROW_HEIGHT = 54.0
 
 # --- World ------------------------------------------------------------------
 GRID_CELL = 1.0

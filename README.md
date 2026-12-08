@@ -13,8 +13,10 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-`ESC` opens the pause bar in play and backs out of menus; quit from the pause
-bar (`LEAVE LEVEL` / `QUIT`).
+`ESC` opens the pause bar in play and backs out of menus. The bar is icon-only
+(X, restart, gear, leave, power) with hover labels; the gear opens a centered
+Settings panel (master volume, mute, display mode, resolution, refresh, VSync).
+QUIT asks for confirmation.
 
 ## Controls (locked design v1)
 
@@ -26,9 +28,11 @@ bar (`LEAVE LEVEL` / `QUIT`).
 | `RMB` (hold) | Grab / slide a block (snaps to 1 u grid) |
 | Wheel (while holding) | Rotate a block in 15° steps |
 | `Space` | Shadow-dash — needs a dark landing zone, costs 18 exposure |
-| `P` | Pause / resume (`Enter` resumes) |
-| `ESC` | Open/close the pause bar; back out of the chapter card or chapters menu |
+| `P` | Pause / resume (`Enter` resumes; `ESC` closes overlays) |
+| `ESC` | Open/close the pause bar; back out of settings, the chapter card, or chapters menu |
 | `Enter` / click | Start from the clean title; confirm the chapter card |
+| Pause bar | Icon-only with hover labels: resume, restart, settings, leave, quit |
+| Settings | `Up`/`Down` row, `Left`/`Right` adjust, `Enter`/`Space` toggle, `ESC` close |
 | `F2` | Debug overlay (light cones, shadow quads, CPU hit test) |
 | `F3` | Toggle shadow-sense readability cue (diagnostic) |
 | `F4` | Toggle drowned-basin backdrop fog & wall-edge blend (diagnostic) |
@@ -47,7 +51,7 @@ atmosphere pass settle; Room 5 exists as an unvalidated draft JSON. Audio, HUD
 and lore in this build are provisional first-pass placeholders, not final design.
 Room 1, “Awakening,” is playable from spawn to exit. Slide the block to extend its shadow across the lethal beam; the direct route bleaches out before the exit. All five verbs are wired: move, aim, bolt, grab/slide, and dash (15° wheel rotation is a grab modifier). Planar 2D shadow volumes are rendered per lamp into a 1024² world-XZ lightmap; the same polygons drive the CPU `is_lit()` test and exposure meter. `F2` shows the cone rays and shadow quads.
 
-The UI is a clean black title, a camera crane-down chapter reveal, a top pause bar, and a Chapters menu. `ESC` is menu navigation (pause/back), never a direct quit.
+The UI is a clean black title, a camera crane-down chapter reveal, an icon-only top pause bar with hover labels, a centered Settings panel, and a Chapters menu. `ESC` is menu navigation (pause/back), never a direct quit. Display and audio settings persist to the platform config directory (`%APPDATA%\Light-Bender\settings.json` on Windows), not the repo. First launch opens in borderless fullscreen; `LIGHTBENDER_WINDOWED=1` forces a window for captures and QA.
 
 ```powershell
 python main.py --selftest   # 120 frames; prints scene/edge/lightmap stats and ms/frame

@@ -460,3 +460,18 @@ full live visual playtest remains open.
   pause/quit bar. The pause bar, chapter menu, and title hide the world and the
   shader reticle. Transition fades slowed to `2.0 / s`, and the exit-clear fade
   now guards `_fade_dir == 0` so the exit cannot re-fire every frame.
+- **2026-12-08 (icon pause bar & settings modal)** - Replaced the pause bar's
+  text buttons with six procedural line icons (`UiShapes`: X, restart ring,
+  gear, leave door, power) and drew labels only on hover in the bitmap font, so
+  the bar stays a single architectural hairline in play. Added a centered
+  Settings modal over a `0.62` veil: master-volume slider (drag or Left/Right),
+  mute and VSync toggles, three display-mode chips (windowed / borderless /
+  fullscreen), resolution and refresh steppers, and a BACK row. Display changes
+  apply immediately through `engine.window.apply_display_settings()` and the
+  render targets resize in place; every change persists to
+  `%APPDATA%\Light-Bender\settings.json`. First launch defaults to borderless
+  fullscreen at volume `0.8` with VSync on; `LIGHTBENDER_WINDOWED=1` keeps
+  selftest and capture tools in a window. The 5x7 atlas has no `%` glyph, so
+  the volume readout is a bare integer. ESC closes the modal one layer at a
+  time, and QUIT now opens a YES/NO confirmation strip instead of closing the
+  window on the first click.

@@ -5,10 +5,25 @@ there is exactly one owner per event.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import glfw
 from OpenGL import GL
 
 from lightbender import config
+
+
+@dataclass(frozen=True, slots=True)
+class VideoMode:
+    """One monitor mode exposed by the settings panel."""
+
+    width: int
+    height: int
+    refresh_rate: int
+
+    @property
+    def label(self) -> str:
+        return f"{self.width} X {self.height}"
 
 
 def _on_resize(window, width: int, height: int) -> None:
@@ -48,3 +63,147 @@ def create_window(
     GL.glClearColor(*config.CLEAR_COLOR)
     GL.glViewport(0, 0, *glfw.get_framebuffer_size(window))
     return window
+
+
+def primary_monitor():
+    """Return the primary monitor, or None when no display is available."""
+    return glfw.get_primary_monitor()
+
+
+def video_modes(monitor) -> list[VideoMode]:
+    """Return unique monitor modes, largest first.
+
+    The desktop mode is included even when GLFW does not list it so the
+    settings panel can always offer the current resolution.
+    """
+    if monitor is None:
+        return []
+    found: set[tuple[int, int, int]] = set()
+    current = glfw.get_video_mode(monitor)
+    if current is not None:
+        found.add((current.width, current.height, current.refresh_rate))
+    for mode in glfw.get_video_modes(monitor) or ():
+        found.add((mode.width, mode.height, mode.refresh_rate))
+    return [
+        VideoMode(width=width, height=height, refresh_rate=refresh)
+        for width, height, refresh in sorted(
+            found, key=lambda item: (item[0] * item[1], item[0], item[1], item[2]), reverse=True
+        )
+    ]
+
+
+def resolution_options(monitor) -> list[tuple[int, int]]:
+    """Return unique (width, height) pairs, largest first."""
+    pairs = {(mode.width, mode.height) for mode in video_modes(monitor)}
+    if not pairs:
+        pairs.add((config.WINDOW_WIDTH, config.WINDOW_HEIGHT))
+    return sorted(pairs, key=lambda item: (item[0] * item[1], item[0], item[1]), reverse=True)
+
+
+def refresh_options(monitor, width: int, height: int) -> list[int]:
+    """Return refresh rates available for one resolution, highest first."""
+    rates = {
+        mode.refresh_rate
+        for mode in video_modes(monitor)
+        if mode.width == width and mode.height == height and mode.refresh_rate > 0
+    }
+    return sorted(rates, reverse=True)
+
+
+def apply_display_settings(
+    window,
+    *,
+    mode: str,
+    width: int,
+    height: int,
+    refresh_rate: int,
+    vsync: bool,
+) -> tuple[int, int]:
+    """Switch the window between windowed, borderless, and exclusive modes.
+
+    Returns the resulting framebuffer size so the caller can resize render
+    targets. Unknown modes fall back to windowed behavior.
+    """
+    monitor = primary_monitor()
+    width = max(640, int(width))
+    height = max(360, int(height))
+
+    if monitor is None:
+        glfw.swap_interval(1 if vsync else 0)
+        if glfw.get_window_monitor(window) is not None:
+            glfw.set_window_monitor(window, None, 80, 80, width, height, 0)
+        return glfw.get_framebuffer_size(window)
+
+    # Leave exclusive fullscreen before changing decorations or position.
+    if glfw.get_window_monitor(window) is not None:
+        glfw.set_window_monitor(window, None, 0, 0, width, height, 0)
+
+    if mode == "fullscreen":
+        chosen = _closest_mode(monitor, width, height, refresh_rate)
+        glfw.set_window_attrib(window, glfw.DECORATED, glfw.TRUE)
+        glfw.set_window_attrib(window, glfw.FLOATING, glfw.FALSE)
+        glfw.set_window_monitor(
+            window,
+            monitor,
+            0,
+            0,
+            chosen.width,
+            chosen.height,
+            chosen.refresh_rate,
+        )
+    elif mode == "borderless":
+        current = glfw.get_video_mode(monitor)
+        desk_width = current.width if current is not None else width
+        desk_height = current.height if current is not None else height
+        glfw.set_window_attrib(window, glfw.DECORATED, glfw.FALSE)
+        glfw.set_window_attrib(window, glfw.FLOATING, glfw.TRUE)
+        glfw.set_window_pos(window, 0, 0)
+        glfw.set_window_size(window, desk_width, desk_height)
+    else:
+        glfw.set_window_attrib(window, glfw.DECORATED, glfw.TRUE)
+        glfw.set_window_attrib(window, glfw.FLOATING, glfw.FALSE)
+        work = glfw.get_monitor_workarea(monitor)
+        work_x, work_y, work_width, work_height = work
+        usable_width = max(320, min(width, work_width))
+        usable_height = max(240, min(height, work_height))
+        glfw.set_window_size(window, usable_width, usable_height)
+        glfw.set_window_pos(
+            window,
+            work_x + (work_width - usable_width) // 2,
+            work_y + (work_height - usable_height) // 2,
+        )
+
+    glfw.swap_interval(1 if vsync else 0)
+    return glfw.get_framebuffer_size(window)
+
+
+def _closest_mode(monitor, width: int, height: int, refresh_rate: int) -> VideoMode:
+    """Pick the requested mode, or the nearest listed mode when unavailable."""
+    modes = video_modes(monitor)
+    if not modes:
+        current = glfw.get_video_mode(monitor)
+        if current is not None:
+            return VideoMode(current.width, current.height, max(0, current.refresh_rate))
+        return VideoMode(width, height, 0)
+
+    exact = [
+        mode
+        for mode in modes
+        if mode.width == width and mode.height == height
+        and (refresh_rate <= 0 or mode.refresh_rate == refresh_rate)
+    ]
+    if exact:
+        return max(exact, key=lambda item: item.refresh_rate)
+
+    same_shape = [mode for mode in modes if mode.width == width and mode.height == height]
+    if same_shape:
+        return max(same_shape, key=lambda item: item.refresh_rate)
+
+    return min(
+        modes,
+        key=lambda item: (
+            abs(item.width * item.height - width * height),
+            abs(item.width - width) + abs(item.height - height),
+            -item.refresh_rate,
+        ),
+    )

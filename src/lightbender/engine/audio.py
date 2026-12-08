@@ -85,6 +85,7 @@ class Audio:
         self._voices: list[_Voice] = []
         self._duck_frames = 0
         self._muted = threading.Event()
+        self._master_volume = 1.0
         self._device = None
         self._stream: Generator | None = None
         self._load_assets()
@@ -213,6 +214,16 @@ class Audio:
         """Whether playback is currently muted."""
         return self._muted.is_set()
 
+    def set_volume(self, volume: float) -> float:
+        """Set the master output gain (0..1) and return the clamped value."""
+        self._master_volume = float(np.clip(volume, 0.0, 1.0))
+        return self._master_volume
+
+    @property
+    def volume(self) -> float:
+        """Current master output gain in 0..1."""
+        return self._master_volume
+
     @staticmethod
     def _bounded_volume(vol: float) -> float:
         return float(np.clip(vol, 0.0, 1.0))
@@ -274,6 +285,7 @@ class Audio:
         self._voices = remaining
         if self._duck_frames:
             self._duck_frames = max(0, self._duck_frames - frame_count)
+        mixed *= self._master_volume
         if self._muted.is_set():
             mixed.fill(0.0)
         mono_i16 = np.clip(mixed, -1.0, 1.0)

@@ -23,8 +23,11 @@ initialisation fails, follow the crash checklist below.
 The game opens on a clean black title (no live level behind it). Click or press
 `Enter` to start the camera crane-down reveal; the chapter card appears as the
 room fades in, then auto-advances after a short hold (click to skip). `ESC`
-opens the pause bar in play and backs out of the chapter card or Chapters menu;
-quit from the pause bar. `P` also pauses/resumes.
+opens the pause bar in play and backs out of the chapter card or Chapters menu.
+The bar is icon-only (resume, restart, settings, leave, quit) and shows a label
+when hovered; the gear opens a centered Settings panel for volume, mute, display
+mode, resolution, refresh rate, and VSync. QUIT asks for confirmation before the
+window closes. `P` also pauses/resumes.
 
 No backup recording is present: do not play a recording instead of the live
 demo. Existing PNG captures are still images, not a substitute for rehearsal.
@@ -41,7 +44,9 @@ demo. Existing PNG captures are still images, not a substitute for rehearsal.
 | Space | Dash; it requires a dark landing |
 | Enter / click | Start from the clean title; confirm the chapter card |
 | P | Pause/resume |
-| ESC | Open/close the pause bar; back out of the chapter card or Chapters menu |
+| ESC | Open/close the pause bar; back out of settings, the chapter card, or Chapters menu |
+| Pause-bar icons | Hover for the label; resume, restart, settings, leave, quit |
+| Settings keys | Up/Down row, Left/Right adjust, Enter/Space toggle, ESC close |
 | R | Restart the current room |
 | N | Skip to the next room |
 | G | Toggle god mode |
@@ -49,12 +54,12 @@ demo. Existing PNG captures are still images, not a substitute for rehearsal.
 | F3 | Toggle the cosmetic shadow-sense cue |
 | F4 | Toggle the cosmetic drowned-basin backdrop fog and wall fade |
 | F5 | Reload the current room and shaders from disk |
-| M | Toggle global audio mute via `Audio.toggle_mute()` |
+| M | Toggle global audio mute (persists to settings) |
 
-`M` is globally wired in the manager app and calls `Audio.toggle_mute()`.
-Mute state is D0-owned integration behavior, not part of this D7 implementation.
-The live effect is **[UNVERIFIED]** until a person or automated environment
-performs the following acceptance check:
+`M` and the Settings panel's MUTE toggle share `Audio.toggle_mute()` and persist
+the choice in the platform settings file. The live effect is **[UNVERIFIED]**
+until a person or automated environment performs the following acceptance
+check:
 
 1. Press M while a cue or ambient pad is audible.
 2. Confirm all subsequent cues and ambient output become silent.
@@ -176,15 +181,18 @@ as normal puzzle progress.
 - Added a headless `tools/debug_overlay.py` line formatter.
 - Added headless unittest coverage for formatting and repository D7 checks.
 - Wrote this truthful live-demo structure and crash checklist.
-- Confirmed in source inspection that F2, P, R, N, G, F5, F3, and pause state
-  wiring exist.
+- Confirmed in source inspection that F2, P, R, N, G, F5, F3, pause state, the
+  icon pause bar, quit confirmation, and the Settings panel wiring exist.
 - Confirmed in source inspection that D0 wired global M to
-  `Audio.toggle_mute()`; live mute behavior remains unverified.
+  `Audio.toggle_mute()` and that M and Settings share persisted mute state;
+  live mute behavior remains unverified.
 - Confirmed no backup recording or placeholder video was created.
 
 ### Environment-limited
 
 - No live interactive playthrough was performed in this pass.
+- No live fullscreen/resolution/VSync switch or volume-slider listen check was
+  performed; the settings flow is headless-verified only.
 - No 1600×900 5-minute performance profile was performed.
 - No live 60–90 second recording was created.
 - No Room 2–5 solution, bolt timing, sweep timing, or ending claim is verified.
