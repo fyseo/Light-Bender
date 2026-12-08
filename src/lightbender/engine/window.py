@@ -81,9 +81,9 @@ def video_modes(monitor) -> list[VideoMode]:
     found: set[tuple[int, int, int]] = set()
     current = glfw.get_video_mode(monitor)
     if current is not None:
-        found.add((current.width, current.height, current.refresh_rate))
+        found.add((current.size.width, current.size.height, current.refresh_rate))
     for mode in glfw.get_video_modes(monitor) or ():
-        found.add((mode.width, mode.height, mode.refresh_rate))
+        found.add((mode.size.width, mode.size.height, mode.refresh_rate))
     return [
         VideoMode(width=width, height=height, refresh_rate=refresh)
         for width, height, refresh in sorted(
@@ -153,8 +153,8 @@ def apply_display_settings(
         )
     elif mode == "borderless":
         current = glfw.get_video_mode(monitor)
-        desk_width = current.width if current is not None else width
-        desk_height = current.height if current is not None else height
+        desk_width = current.size.width if current is not None else width
+        desk_height = current.size.height if current is not None else height
         glfw.set_window_attrib(window, glfw.DECORATED, glfw.FALSE)
         glfw.set_window_attrib(window, glfw.FLOATING, glfw.TRUE)
         glfw.set_window_pos(window, 0, 0)
@@ -183,7 +183,7 @@ def _closest_mode(monitor, width: int, height: int, refresh_rate: int) -> VideoM
     if not modes:
         current = glfw.get_video_mode(monitor)
         if current is not None:
-            return VideoMode(current.width, current.height, max(0, current.refresh_rate))
+            return VideoMode(current.size.width, current.size.height, max(0, current.refresh_rate))
         return VideoMode(width, height, 0)
 
     exact = [
