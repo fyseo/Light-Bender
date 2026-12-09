@@ -330,36 +330,50 @@ class Audio:
                 self._voices.append(_Voice(command[1], command[2], command[3]))
 
     def _add_voice(self, output: np.ndarray, voice: _Voice) -> bool:
-        frame_count = output.size
+        """Add voice samples to output buffer. Handles both mono and stereo samples."""
+        frame_count = output.shape[0]
         if voice.looping:
             written = 0
-            sample_count = voice.samples.size
+            sample_count = voice.samples.shape[0]
             while written < frame_count:
                 count = min(frame_count - written, sample_count - voice.cursor)
-                output[written : written + count] += voice.samples[voice.cursor : voice.cursor + count] * voice.volume
+                if voice.samples.ndim == 2:
+                    # Stereo
+                    output[written : written + count, 0] += voice.samples[voice.cursor : voice.cursor + count, 0] * voice.volume
+                    output[written : written + count, 1] += voice.samples[voice.cursor : voice.cursor + count, 1] * voice.volume
+                else:
+                    # Mono
+                    output[written : written + count] += voice.samples[voice.cursor : voice.cursor + count] * voice.volume
                 written += count
                 voice.cursor = (voice.cursor + count) % sample_count
             return True
-        count = min(frame_count, voice.samples.size - voice.cursor)
+        count = min(frame_count, voice.samples.shape[0] - voice.cursor)
         if count > 0:
-            output[:count] += voice.samples[voice.cursor : voice.cursor + count] * voice.volume
+            if voice.samples.ndim == 2:
+                # Stereo
+                output[:count, 0] += voice.samples[voice.cursor : voice.cursor + count, 0] * voice.volume
+                output[:count, 1] += voice.samples[voice.cursor : voice.cursor + count, 1] * voice.volume
+            else:
+                # Mono
+                output[:count] += voice.samples[voice.cursor : voice.cursor + count] * voice.volume
             voice.cursor += count
-        return voice.cursor < voice.samples.size
+        return voice.cursor < voice.samples.shape[0]
 
     def _mix_frames(self, frame_count: int) -> np.ndarray:
         """Mix one callback block into the int16 stereo format used by miniaudio."""
         self._drain_commands()
-        mixed = np.zeros(frame_count, dtype=np.float32)
+        # Stereo output from the start
+        mixed = np.zeros((frame_count, 2), dtype=np.float32)
         remaining: list[_Voice] = []
         for voice in self._voices:
-            if voice.bus == _AMBIENT and self._duck_frames > 0:
+            if voice.bus and voice.bus.startswith("ambient_") and self._duck_frames > 0:
                 ducked = min(frame_count, self._duck_frames)
                 if ducked:
-                    segment = np.zeros(ducked, dtype=np.float32)
+                    segment = np.zeros((ducked, 2), dtype=np.float32)
                     still_active = self._add_voice(segment, voice)
                     mixed[:ducked] += segment * _DUCK_GAIN
                     if ducked < frame_count:
-                        tail = np.zeros(frame_count - ducked, dtype=np.float32)
+                        tail = np.zeros((frame_count - ducked, 2), dtype=np.float32)
                         self._add_voice(tail, voice)
                         mixed[ducked:] += tail
                     if still_active:
@@ -383,29 +397,20 @@ class Audio:
             # alpha = 1 - exp(-2*pi*fc/fs)
             alpha = 1.0 - np.exp(-2.0 * np.pi * cutoff_hz / self.sample_rate)
             # Apply to each channel separately
-            if mixed.ndim == 2 and mixed.shape[1] == 2:
-                y = 0.0
-                for i in range(frame_count):
-                    y = y + alpha * (mixed[i, 0] - y)
-                    mixed[i, 0] = y
-                y = 0.0
-                for i in range(frame_count):
-                    y = y + alpha * (mixed[i, 1] - y)
-                    mixed[i, 1] = y
-            else:
-                y = 0.0
-                for i in range(frame_count):
-                    y = y + alpha * (mixed[i] - y)
-                    mixed[i] = y
+            y = 0.0
+            for i in range(frame_count):
+                y = y + alpha * (mixed[i, 0] - y)
+                mixed[i, 0] = y
+            y = 0.0
+            for i in range(frame_count):
+                y = y + alpha * (mixed[i, 1] - y)
+                mixed[i, 1] = y
 
         if self._muted.is_set():
             mixed.fill(0.0)
         mono_i16 = np.clip(mixed, -1.0, 1.0)
         mono_i16 = (mono_i16 * 32767.0).astype(np.int16)
-        stereo = np.empty((frame_count, 2), dtype=np.int16)
-        stereo[:, 0] = mono_i16
-        stereo[:, 1] = mono_i16
-        return stereo
+        return mono_i16
 
     def close(self) -> None:
         """Stop playback and release the output device."""
@@ -437,18 +442,19 @@ def _selftest() -> None:
         audio._mix_frames(512)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         audio._voices.clear()
-        audio.start_ambient(vol=1.0)
+        audio.start_ambient(room_index=1, vol=1.0)
         audio._mix_frames(1)
         buses = {voice.bus for voice in audio._voices}
-        if buses != {_AMBIENT, "music"}:
+        expected_buses = {"ambient_room1", "music_title"}
+        if buses != expected_buses:
             raise SystemExit(f"AUDIO_TEST_FAIL start_ambient started beds {buses}")
-        audio._voices = [voice for voice in audio._voices if voice.bus == _AMBIENT]
+        audio._voices = [voice for voice in audio._voices if voice.bus == "ambient_room1"]
         audio._voices[0].cursor = 0
         normal = audio._mix_frames(512)
         audio._voices.clear()
-        audio.start_ambient(vol=1.0)
+        audio.start_ambient(room_index=1, vol=1.0)
         audio._mix_frames(1)
-        audio._voices = [voice for voice in audio._voices if voice.bus == _AMBIENT]
+        audio._voices = [voice for voice in audio._voices if voice.bus == "ambient_room1"]
         audio._voices[0].cursor = 0
         audio.duck_ambient()
         ducked = audio._mix_frames(512)
@@ -463,7 +469,7 @@ def _selftest() -> None:
         audio._voices[0].cursor = 0
         music_normal = audio._mix_frames(512)
         audio._voices.clear()
-        audio.start_music(vol=1.0)
+        audio.start_music(room_index=1, vol=1.0)
         audio.duck_ambient()
         audio._mix_frames(1)
         audio._voices[0].cursor = 0
@@ -471,10 +477,10 @@ def _selftest() -> None:
         if not np.array_equal(music_normal, music_ducked):
             raise SystemExit("AUDIO_TEST_FAIL ambient duck affected music")
         audio._voices.clear()
-        audio.start_ambient(vol=1.0)
+        audio.start_ambient(room_index=1, vol=1.0)
         audio.set_muted(True)
         silent = audio._mix_frames(256)
-        if np.any(silent) or {voice.bus for voice in audio._voices} != {_AMBIENT, "music"}:
+        if np.any(silent) or {voice.bus for voice in audio._voices} != {"ambient_room1", "music_title"}:
             raise SystemExit("AUDIO_TEST_FAIL mute allowed nonzero output")
         audio.set_muted(False)
         if elapsed_ms >= 2.0:
