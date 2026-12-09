@@ -681,5 +681,424 @@ def _run_mesh_self_test() -> None:
     )
 
 
+def make_gate_mesh(
+    width: float = 2.0,
+    height: float = 1.2,
+    depth: float = 0.5,
+    bevel: float = 0.06,
+    color: tuple[float, float, float] = (0.12, 0.14, 0.18),
+    ao_floor: float = 0.65,
+) -> Mesh:
+    """Heavy sluice-gate slab: chamfered box with industrial bevels.
+
+    Designed to sink into the floor when open. The color is dark slate
+    so it reads as machinery, not architecture.
+    """
+    return make_chamfered_box(width, height, depth, bevel, color, ao_floor)
+
+
+def make_plate_mesh(
+    radius: float = 1.0,
+    height: float = 0.08,
+    bevel: float = 0.03,
+    color: tuple[float, float, float] = (0.09, 0.11, 0.15),
+    ao_floor: float = 0.55,
+) -> Mesh:
+    """Pressure plate: low disc with a subtle chamfered edge.
+
+    Sits nearly flush with the floor. The dark color and slight bevel
+    catch light to indicate interactivity without glowing.
+    """
+    return make_chamfered_box(radius * 2.0, height, radius * 2.0, bevel, color, ao_floor)
+
+
+def make_switch_mesh(
+    lever_length: float = 1.4,
+    lever_thickness: float = 0.06,
+    base_width: float = 0.3,
+    base_height: float = 0.4,
+    base_depth: float = 0.3,
+    bevel: float = 0.04,
+    color: tuple[float, float, float] = (0.10, 0.12, 0.16),
+    ao_floor: float = 0.65,
+) -> Mesh:
+    """Wall-mounted lever switch: base box + long thin lever arm.
+
+    The lever rotates visually when the switch toggles (latch/momentary).
+    Returns a compound mesh (base + lever as one mesh for simplicity).
+    """
+    # For now return the base; lever rotation is handled in shader/instance transform
+    # We'll model the lever as part of the base with a distinct top face
+    hx = base_width * 0.5
+    hy = base_height * 0.5
+    hz = base_depth * 0.5
+    b = min(bevel, min(hx, hy, hz) * 0.45)
+
+    verts = []
+    idx = []
+
+    def _vertex(point, normal):
+        y = point[1]
+        t = max(0.0, min(1.0, (y + hy) / (hy * 2.0)))
+        ao = ao_floor + (1.0 - ao_floor) * t
+        verts.append(
+            (
+                point[0], point[1], point[2],
+                normal[0], normal[1], normal[2],
+                color[0], color[1], color[2], ao,
+            )
+        )
+
+    def quad(p0, p1, p2, p3, normal):
+        a = np.subtract(p1, p0)
+        c = np.subtract(p2, p0)
+        pts = [p0, p1, p2, p3]
+        if float(np.dot(np.cross(a, c), normal)) < 0.0:
+            pts = [p3, p2, p1, p0]
+        base = len(verts)
+        for point in pts:
+            _vertex(point, normal)
+        idx.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+
+    def tri(p0, p1, p2, normal):
+        a = np.subtract(p1, p0)
+        c = np.subtract(p2, p0)
+        pts = [p0, p1, p2]
+        if float(np.dot(np.cross(a, c), normal)) < 0.0:
+            pts = [p2, p1, p0]
+        base = len(verts)
+        for point in pts:
+            _vertex(point, normal)
+        idx.extend((base, base + 1, base + 2))
+
+    # Base box (mounted on wall at z=0, extending into room)
+    for sy in (-1.0, 1.0):
+        quad(
+            (-hx + b, sy * hy, -hz + b),
+            (hx - b, sy * hy, -hz + b),
+            (hx - b, sy * hy, hz - b),
+            (-hx + b, sy * hy, hz - b),
+            (0.0, sy, 0.0),
+        )
+    for sx in (-1.0, 1.0):
+        quad(
+            (sx * hx, -hy + b, -hz + b),
+            (sx * hx, -hy + b, hz - b),
+            (sx * hx, hy - b, hz - b),
+            (sx * hx, hy - b, -hz + b),
+            (sx, 0.0, 0.0),
+        )
+    for sz in (-1.0, 1.0):
+        quad(
+            (-hx + b, -hy + b, sz * hz),
+            (hx - b, -hy + b, sz * hz),
+            (hx - b, hy - b, sz * hz),
+            (-hx + b, hy - b, sz * hz),
+            (0.0, 0.0, sz),
+        )
+
+    # 12 edge chamfers
+    for sy in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            quad(
+                (-hx + b, sy * hy, sz * (hz - b)),
+                (hx - b, sy * hy, sz * (hz - b)),
+                (hx - b, sy * (hy - b), sz * hz),
+                (-hx + b, sy * (hy - b), sz * hz),
+                _normalise((0.0, sy, sz)),
+            )
+    for sx in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            quad(
+                (sx * hx, -hy + b, sz * (hz - b)),
+                (sx * hx, hy - b, sz * (hz - b)),
+                (sx * (hx - b), hy - b, sz * hz),
+                (sx * (hx - b), -hy + b, sz * hz),
+                _normalise((sx, 0.0, sz)),
+            )
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            quad(
+                (sx * (hx - b), sy * hy, -hz + b),
+                (sx * (hx - b), sy * hy, hz - b),
+                (sx * hx, sy * (hy - b), hz - b),
+                (sx * hx, sy * (hy - b), -hz + b),
+                _normalise((sx, sy, 0.0)),
+            )
+
+    # 8 corner triangles
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                tri(
+                    (sx * (hx - b), sy * hy, sz * (hz - b)),
+                    (sx * hx, sy * (hy - b), sz * (hz - b)),
+                    (sx * (hx - b), sy * (hy - b), sz * hz),
+                    _normalise((sx, sy, sz)),
+                )
+
+    # Lever arm: thin box extending in +Z from base front face
+    lh = lever_length
+    lt = lever_thickness
+    # Lever starts at base front-top, extends forward
+    lever_hx = lt * 0.5
+    lever_hy = lt * 0.5
+    lever_hz = lh * 0.5
+    lb = min(bevel, min(lever_hx, lever_hy, lever_hz) * 0.45)
+
+    lever_base_y = hy - lb  # top of base
+    lever_center_z = hz + lever_hz  # in front of base
+
+    # Add lever as part of same mesh (offset vertically)
+    for sy in (-1.0, 1.0):
+        quad(
+            (-lever_hx + lb, lever_base_y + sy * lever_hy, lever_center_z - lever_hz + lb),
+            (lever_hx - lb, lever_base_y + sy * lever_hy, lever_center_z - lever_hz + lb),
+            (lever_hx - lb, lever_base_y + sy * lever_hy, lever_center_z + lever_hz - lb),
+            (-lever_hx + lb, lever_base_y + sy * lever_hy, lever_center_z + lever_hz - lb),
+            (0.0, sy, 0.0),
+        )
+    for sx in (-1.0, 1.0):
+        quad(
+            (sx * lever_hx, lever_base_y - lever_hy + lb, lever_center_z - lever_hz + lb),
+            (sx * lever_hx, lever_base_y - lever_hy + lb, lever_center_z + lever_hz - lb),
+            (sx * lever_hx, lever_base_y + lever_hy - lb, lever_center_z + lever_hz - lb),
+            (sx * lever_hx, lever_base_y + lever_hy - lb, lever_center_z - lever_hz + lb),
+            (sx, 0.0, 0.0),
+        )
+    for sz in (-1.0, 1.0):
+        quad(
+            (-lever_hx + lb, lever_base_y - lever_hy + lb, sz * lever_hz + lever_center_z),
+            (lever_hx - lb, lever_base_y - lever_hy + lb, sz * lever_hz + lever_center_z),
+            (lever_hx - lb, lever_base_y + lever_hy - lb, sz * lever_hz + lever_center_z),
+            (-lever_hx + lb, lever_base_y + lever_hy - lb, sz * lever_hz + lever_center_z),
+            (0.0, 0.0, sz),
+        )
+
+    # Lever chamfers
+    for sy in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            quad(
+                (-lever_hx + lb, lever_base_y + sy * lever_hy, lever_center_z + sz * (lever_hz - lb)),
+                (lever_hx - lb, lever_base_y + sy * lever_hy, lever_center_z + sz * (lever_hz - lb)),
+                (lever_hx - lb, lever_base_y + sy * (lever_hy - lb), lever_center_z + sz * lever_hz),
+                (-lever_hx + lb, lever_base_y + sy * (lever_hy - lb), lever_center_z + sz * lever_hz),
+                _normalise((0.0, sy, sz)),
+            )
+    for sx in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            quad(
+                (sx * lever_hx, lever_base_y - lever_hy + lb, lever_center_z + sz * (lever_hz - lb)),
+                (sx * lever_hx, lever_base_y + lever_hy - lb, lever_center_z + sz * (lever_hz - lb)),
+                (sx * (lever_hx - lb), lever_base_y + lever_hy - lb, lever_center_z + sz * lever_hz),
+                (sx * (lever_hx - lb), lever_base_y - lever_hy + lb, lever_center_z + sz * lever_hz),
+                _normalise((sx, 0.0, sz)),
+            )
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            quad(
+                (sx * (lever_hx - lb), lever_base_y + sy * lever_hy, lever_center_z - lever_hz + lb),
+                (sx * (lever_hx - lb), lever_base_y + sy * lever_hy, lever_center_z + lever_hz - lb),
+                (sx * lever_hx, lever_base_y + sy * (lever_hy - lb), lever_center_z + lever_hz - lb),
+                (sx * lever_hx, lever_base_y + sy * (lever_hy - lb), lever_center_z - lever_hz + lb),
+                _normalise((sx, sy, 0.0)),
+            )
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                tri(
+                    (sx * (lever_hx - lb), lever_base_y + sy * lever_hy, lever_center_z + sz * (lever_hz - lb)),
+                    (sx * lever_hx, lever_base_y + sy * (lever_hy - lb), lever_center_z + sz * lever_hz),
+                    (sx * (lever_hx - lb), lever_base_y + sy * (lever_hy - lb), lever_center_z + sz * lever_hz),
+                    _normalise((sx, sy, sz)),
+                )
+
+    return Mesh(verts, idx, name="switch")
+
+
+def make_sensor_mesh(
+    radius: float = 0.8,
+    height: float = 0.04,
+    bevel: float = 0.02,
+    color: tuple[float, float, float] = (0.05, 0.07, 0.10),
+    ao_floor: float = 0.45,
+) -> Mesh:
+    """Floor rune sensor: thin disc that glows when lit/dark.
+
+    The low profile and dark color make it nearly invisible until
+    the shader animates a glow based on signal state.
+    """
+    return make_chamfered_box(radius * 2.0, height, radius * 2.0, bevel, color, ao_floor)
+
+
+def make_lamp_housing_mesh(
+    body_width: float = 0.35,
+    body_height: float = 0.55,
+    body_depth: float = 0.35,
+    lens_radius: float = 0.18,
+    lens_depth: float = 0.12,
+    bevel: float = 0.05,
+    body_color: tuple[float, float, float] = (0.12, 0.14, 0.18),
+    lens_color: tuple[float, float, float] = (1.0, 0.7, 0.36),
+    ao_floor: float = 0.65,
+) -> Mesh:
+    """Rotatable lamp housing: body box + forward lens.
+
+    The lens face is the light emitter. The housing rotates as a unit
+    when the player aims the lamp. The lens is a separate color so
+    the shader can apply emissive bloom to it.
+    """
+    hx = body_width * 0.5
+    hy = body_height * 0.5
+    hz = body_depth * 0.5
+    b = min(bevel, min(hx, hy, hz) * 0.45)
+
+    verts = []
+    idx = []
+
+    def _vertex(point, normal, color):
+        y = point[1]
+        t = max(0.0, min(1.0, (y + hy) / (hy * 2.0)))
+        ao = ao_floor + (1.0 - ao_floor) * t
+        verts.append(
+            (
+                point[0], point[1], point[2],
+                normal[0], normal[1], normal[2],
+                color[0], color[1], color[2], ao,
+            )
+        )
+
+    def quad(p0, p1, p2, p3, normal, color):
+        a = np.subtract(p1, p0)
+        c = np.subtract(p2, p0)
+        pts = [p0, p1, p2, p3]
+        if float(np.dot(np.cross(a, c), normal)) < 0.0:
+            pts = [p3, p2, p1, p0]
+        base = len(verts)
+        for point in pts:
+            _vertex(point, normal, color)
+        idx.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+
+    def tri(p0, p1, p2, normal, color):
+        a = np.subtract(p1, p0)
+        c = np.subtract(p2, p0)
+        pts = [p0, p1, p2]
+        if float(np.dot(np.cross(a, c), normal)) < 0.0:
+            pts = [p2, p1, p0]
+        base = len(verts)
+        for point in pts:
+            _vertex(point, normal, color)
+        idx.extend((base, base + 1, base + 2))
+
+    # --- Body box (6 faces with chamfers) ---
+    for sy in (-1.0, 1.0):
+        quad(
+            (-hx + b, sy * hy, -hz + b),
+            (hx - b, sy * hy, -hz + b),
+            (hx - b, sy * hy, hz - b),
+            (-hx + b, sy * hy, hz - b),
+            (0.0, sy, 0.0),
+            body_color,
+        )
+    for sx in (-1.0, 1.0):
+        quad(
+            (sx * hx, -hy + b, -hz + b),
+            (sx * hx, -hy + b, hz - b),
+            (sx * hx, hy - b, hz - b),
+            (sx * hx, hy - b, -hz + b),
+            (sx, 0.0, 0.0),
+            body_color,
+        )
+    for sz in (-1.0, 1.0):
+        quad(
+            (-hx + b, -hy + b, sz * hz),
+            (hx - b, -hy + b, sz * hz),
+            (hx - b, hy - b, sz * hz),
+            (-hx + b, hy - b, sz * hz),
+            (0.0, 0.0, sz),
+            body_color,
+        )
+
+    # --- 12 edge chamfers ---
+    for sy in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            quad(
+                (-hx + b, sy * hy, sz * (hz - b)),
+                (hx - b, sy * hy, sz * (hz - b)),
+                (hx - b, sy * (hy - b), sz * hz),
+                (-hx + b, sy * (hy - b), sz * hz),
+                _normalise((0.0, sy, sz)),
+                body_color,
+            )
+    for sx in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            quad(
+                (sx * hx, -hy + b, sz * (hz - b)),
+                (sx * hx, hy - b, sz * (hz - b)),
+                (sx * (hx - b), hy - b, sz * hz),
+                (sx * (hx - b), -hy + b, sz * hz),
+                _normalise((sx, 0.0, sz)),
+                body_color,
+            )
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            quad(
+                (sx * (hx - b), sy * hy, -hz + b),
+                (sx * (hx - b), sy * hy, hz - b),
+                (sx * hx, sy * (hy - b), hz - b),
+                (sx * hx, sy * (hy - b), -hz + b),
+                _normalise((sx, sy, 0.0)),
+                body_color,
+            )
+
+    # --- 8 corner triangles ---
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                tri(
+                    (sx * (hx - b), sy * hy, sz * (hz - b)),
+                    (sx * hx, sy * (hy - b), sz * (hz - b)),
+                    (sx * (hx - b), sy * (hy - b), sz * hz),
+                    _normalise((sx, sy, sz)),
+                    body_color,
+                )
+
+    # --- Lens face (front +Z): inset disc with emissive color ---
+    lh = lens_depth
+    lhr = lens_radius
+    lens_b = min(bevel * 0.5, lhr * 0.3)
+
+    # Lens front face (emissive)
+    for sy in (-1.0, 1.0):
+        quad(
+            (-lhr + lens_b, sy * lhr, hz + lh),
+            (lhr - lens_b, sy * lhr, hz + lh),
+            (lhr - lens_b, sy * lhr, hz),
+            (-lhr + lens_b, sy * lhr, hz),
+            (0.0, sy, 0.0),
+            lens_color,
+        )
+    for sx in (-1.0, 1.0):
+        quad(
+            (sx * lhr, -lhr + lens_b, hz + lh),
+            (sx * lhr, -lhr + lens_b, hz),
+            (sx * lhr, lhr - lens_b, hz),
+            (sx * lhr, lhr - lens_b, hz + lh),
+            (sx, 0.0, 0.0),
+            lens_color,
+        )
+    for sz in (-1.0, 1.0):
+        quad(
+            (-lhr + lens_b, -lhr + lens_b, sz * lh + hz),
+            (lhr - lens_b, -lhr + lens_b, sz * lh + hz),
+            (lhr - lens_b, lhr - lens_b, sz * lh + hz),
+            (-lhr + lens_b, lhr - lens_b, sz * lh + hz),
+            (0.0, 0.0, sz),
+            lens_color,
+        )
+
+    return Mesh(verts, idx, name="lamp_housing")
+
+
 if __name__ == "__main__":
     _run_mesh_self_test()

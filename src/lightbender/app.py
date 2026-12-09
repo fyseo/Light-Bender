@@ -38,6 +38,11 @@ from lightbender.engine.mesh import (
     make_pillar,
     make_shadow_body,
     make_shadow_cloak_pool,
+    make_gate_mesh,
+    make_plate_mesh,
+    make_switch_mesh,
+    make_sensor_mesh,
+    make_lamp_housing_mesh,
 )
 from lightbender.engine.window import (
     apply_display_settings,
@@ -249,6 +254,12 @@ class App:
         # Every lamp shares one pole and one orb; only the transforms differ.
         self.lamp_pole_mesh = make_pillar(0.07, 2.2, 6)
         self.lamp_orb_mesh = make_pillar(0.22, 0.34, 8)
+        # New mechanic meshes (shared across room elements)
+        self.gate_mesh = make_gate_mesh()
+        self.plate_mesh = make_plate_mesh()
+        self.switch_mesh = make_switch_mesh()
+        self.sensor_mesh = make_sensor_mesh()
+        self.lamp_housing_mesh = make_lamp_housing_mesh()
         # Room-owned meshes are freed when the sequence advances to a new room.
         self._room_meshes: list[Mesh] = []
 
@@ -305,6 +316,7 @@ class App:
 
         self.lamp_poles: list[Instance] = []
         self.lamp_orbs: list[Instance] = []
+        self.lamp_housings: list[Instance] = []
         for lamp in self.world.lamps:
             self.lamp_poles.append(
                 Instance(
@@ -324,6 +336,72 @@ class App:
                     id=400.0 + lamp.id,
                 )
             )
+            # Lamp housing (rotatable body + lens) — replaces pole+orb for aimable lamps
+            if lamp.aimable:
+                self.lamp_housings.append(
+                    Instance(
+                        self.lamp_housing_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 0.28, lamp.pos.z)),
+                        (1.0, 1.0, 1.0),
+                        id=500.0 + lamp.id,
+                    )
+                )
+
+        # Gates (conditional walls that sink into floor when open)
+        self.gate_instances: list[Instance] = []
+        for index, gate in enumerate(self.world.gates):
+            self.gate_instances.append(
+                Instance(
+                    self.gate_mesh,
+                    glm.translate(glm.mat4(1.0), glm.vec3(gate.pos.x, gate.size[1] * 0.5, gate.pos.z)),
+                    SLATE_DARK,
+                    id=600.0 + index,
+                )
+            )
+
+        # Plates (pressure discs that trigger when player/block stands on them)
+        self.plate_instances: list[Instance] = []
+        for signal in self.world.signals:
+            if signal.type == "plate":
+                self.plate_instances.append(
+                    Instance(
+                        self.plate_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, 0.04, signal.pos.z)),
+                        SLATE_DARK,
+                        emissive=0.15,
+                        rim=SLATE_DARK,
+                        id=700.0 + signal.id,
+                    )
+                )
+
+        # Switches (wall-mounted levers)
+        self.switch_instances: list[Instance] = []
+        for signal in self.world.signals:
+            if signal.type == "switch":
+                # Mount on nearest wall or at signal position
+                self.switch_instances.append(
+                    Instance(
+                        self.switch_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, signal.pos.y + 0.6, signal.pos.z)),
+                        SLATE_DARK,
+                        id=800.0 + signal.id,
+                    )
+                )
+
+        # Sensors (floor runes that glow based on light level)
+        self.sensor_instances: list[Instance] = []
+        for signal in self.world.signals:
+            if signal.type == "sensor":
+                self.sensor_instances.append(
+                    Instance(
+                        self.sensor_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, 0.02, signal.pos.z)),
+                        (0.05, 0.07, 0.10),
+                        emissive=0.8,
+                        rim=(0.2, 0.4, 0.6),
+                        id=900.0 + signal.id,
+                    )
+                )
 
         self.exit_disc = Instance(
             self._track_mesh(make_pillar(self.room.exit.radius, 0.06, 24)),
@@ -1342,7 +1420,84 @@ class App:
         ):
             self.audio.play("shatter")
         # --- signals + gates -------------------------------------------------
+        prev_gate_open = {gate.id: gate.is_open({s.spec_id: s._state for s in world.signals}) for gate in world.gates}
         world.update_signals_and_gates(dt)
+        curr_gate_open = {gate.id: gate.is_open({s.spec_id: s._state for s in world.signals}) for gate in world.gates}
+
+        # Gate audio triggers (open/close)
+        for gate in world.gates:
+            was_open = prev_gate_open.get(gate.id, False)
+            is_open = curr_gate_open.get(gate.id, False)
+            if is_open and not was_open:
+                self.audio.play("gate_open")
+            elif not is_open and was_open:
+                self.audio.play("gate_close")
+
+        # Plate audio triggers (press/release)
+        for signal in world.signals:
+            if signal.type == "plate":
+                # Track previous state via a simple dict on the signal
+                if not hasattr(signal, "_was_active"):
+                    signal._was_active = False
+                is_active = signal._state
+                if is_active and not signal._was_active:
+                    self.audio.play("plate_click")
+                elif not is_active and signal._was_active:
+                    self.audio.play("plate_click")
+                signal._was_active = is_active
+
+        # Switch audio triggers (latch toggle)
+        for signal in world.signals:
+            if signal.type == "switch" and signal.mode == "latch":
+                if not hasattr(signal, "_was_latched"):
+                    signal._was_latched = signal._latched
+                if signal._latched and not signal._was_latched:
+                    self.audio.play("switch_thunk")
+                signal._was_latched = signal._latched
+
+        # --- visual updates for gates, plates, sensors, lamp housing ---
+        # Gates: sink into floor when open
+        for idx, gate in enumerate(world.gates):
+            is_open = gate.is_open({s.spec_id: s._state for s in world.signals})
+            target_y = -0.6 if is_open else gate.size[1] * 0.5  # sink 0.6 below floor when open
+            current_y = self.gate_instances[idx].model[3][1]  # translation Y
+            # Smooth interpolation
+            new_y = current_y + (target_y - current_y) * min(1.0, dt * 6.0)
+            self.gate_instances[idx].model = glm.translate(glm.mat4(1.0), glm.vec3(gate.pos.x, new_y, gate.pos.z))
+
+        # Plates: press down when active
+        plate_idx = 0
+        for signal in world.signals:
+            if signal.type == "plate":
+                is_active = signal._state
+                target_y = 0.02 if is_active else 0.04  # press down 2cm when active
+                current_y = self.plate_instances[plate_idx].model[3][1]
+                new_y = current_y + (target_y - current_y) * min(1.0, dt * 10.0)
+                self.plate_instances[plate_idx].model = glm.translate(
+                    glm.mat4(1.0), glm.vec3(signal.pos.x, new_y, signal.pos.z)
+                )
+                plate_idx += 1
+
+        # Sensors: pulse emissive based on state
+        sensor_idx = 0
+        for signal in world.signals:
+            if signal.type == "sensor":
+                # Pulse when dark (active for want=dark), dim when lit
+                pulse = 0.8 + 0.4 * math.sin(self.time * 3.0) if signal._state else 0.3
+                self.sensor_instances[sensor_idx].emissive = pulse
+                sensor_idx += 1
+
+        # Lamp housing: rotate to match aim offset
+        housing_idx = 0
+        for lamp in world.lamps:
+            if lamp.aimable:
+                angle = lamp._aim_offset  # radians
+                self.lamp_housings[housing_idx].model = (
+                    glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 0.28, lamp.pos.z))
+                    * glm.rotate(angle, glm.vec3(0.0, 1.0, 0.0))
+                )
+                housing_idx += 1
+
         # --- lamps + lighting ----------------------------------------------
         shatter_times = {lamp.id: lamp.shatter_left for lamp in world.lamps}
         for lamp in world.lamps:
@@ -1581,6 +1736,11 @@ class App:
             *self.block_instances,
             *self.lamp_poles,
             *self.lamp_orbs,
+            *self.lamp_housings,
+            *self.gate_instances,
+            *self.plate_instances,
+            *self.switch_instances,
+            *self.sensor_instances,
             self.exit_disc,
             *bolt_instances,
             *dash_ghosts,
@@ -1620,6 +1780,10 @@ class App:
             self._draw_right_aligned_text("GOD MODE", height - 34.0, 2, HOT)
         if self.debug:
             self._draw_debug_stats(height, shadow_quads)
+        if self._ui_mode != "playing" or self.state.state is GameState.PAUSED:
+            # Menus hide the composite reticle (the settings panel would cover
+            # it); this SDF pass draws the identical cursor over every layer.
+            self.renderer.draw_cursor(self.time)
 
     def _build_hud_frame(self, width: int, height: int) -> HudFrame:
         state = self.state.state
@@ -1752,14 +1916,6 @@ class App:
                 )
         if self._ui_mode == "paused" or self.state.state is GameState.PAUSED:
             self._draw_pause_bar_shapes(ui, width, height)
-        if self._ui_mode != "playing" or self.state.state is GameState.PAUSED:
-            # Non-playing screens hide the composite reticle (the settings
-            # panel would cover it), so draw the same cursor last, over every
-            # menu layer, with the shared hover-growth feedback.
-            cx, cy = self.renderer.reticle
-            grow = max(0.0, min(1.0, self.renderer.reticle_interact))
-            ui.ring(cx, cy, 6.5 + 3.0 * grow, 1.9, ASH_SILVER, 0.82, segments=32)
-            ui.circle(cx, cy, 1.9, ASH_SILVER, 0.90, segments=16)
         ui.draw(width, height)
 
     def _draw_pause_bar_shapes(self, ui, width: int, height: int) -> None:
