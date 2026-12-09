@@ -299,6 +299,9 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 - [ ] Room 5 The Gate: all verbs, shadow doorway finale
       → accepts: money shot #3 lands and the ending card appears
       *Draft only, outside `ROOM_SEQUENCE`. The 2026-12-02 agent route was rejected: the first slide is clamped, Block 1 is outside grab range, and the claimed dash starts inside the gate wall.*
+- [ ] "The Lockworks" standalone test level: signal/gate + aimable lamp mechanics
+      → accepts: `tools/validate_level.py levels/lockworks.json` → PASS; no-action/dash/bypass routes all fail; intended solution replays at exposure 100 and 60; pickable from Levels Menu
+      *Phase 0 design locked 2026-12-10 in `docs/DESIGN_JOURNAL.md` §13. New mechanics: signals (plate/switch/sensor/timer), gates (conditional casters), aimable lamps. Not a main-sequence room — a validation bed.*
 - [ ] Solvability sanity check per room (a dark path exists from spawn to exit)
       → accepts: a grid flood-fill over dark tiles finds a path in every room
       *QA note (2026-12-01): room entry creates a fresh `ExposureMeter()` at 100; bleachout respawn is 60. Test routes from both values, including walk, dash, bolt/shatter, and dark waits long enough to trigger regen. Every current lamp is bolt-shatterable; validate practical bypasses, not only direct routes or JSON syntax.*
@@ -999,3 +1002,11 @@ entries.
 - **Notes:** The arc tracks remaining shared exposure, stays hidden above 88%, and can appear during dash fizzle. Existing unrelated `tools/gen_audio.py` work was left untouched and excluded.
 - **Validation:** `.venv` HUD self-test → `HUD_TEST_OK`; `python -m unittest discover -s tests -q` → 13 passed; `compileall -q src/lightbender` clean; `main.py --selftest` → `SELFTEST_OK frames=120 ... edge_coverage=1.22%`; targeted `git diff --check` clean.
 - **Next:** User live-review of the cursor arc and light-boundary behavior; blocked by nothing.
+
+### Handoff — D4 "The Lockworks" design lock — 2026-12-10
+- **Status:** complete (design document only; no code)
+- **Result:** Locked the design for a standalone test level ("The Lockworks") that introduces and proves the new **signal/gate** and **aimable lamp** mechanics. Theme: drowned lighthouse machine room (flooded gear-lock chamber). 4 zones + combine finale, 5–6 beats. New schema: `signals[]` (plate/switch/sensor/timer), `gates[]` (conditional casters with and/or logic), `aimable` lamp flag. Full beat map, signal map, bypass list, acceptance criteria, and schema draft documented in `docs/DESIGN_JOURNAL.md` §13. Added checkbox to PLAN.md D4.
+- **Files / git:** `docs/DESIGN_JOURNAL.md`, `PLAN.md`; uncommitted.
+- **Notes:** This is a validation bed, not a main-sequence room. Dev-unlock via `_unlocked_rooms = len(ROOM_SEQUENCE)` in Phase 7. Audio session needs 4 cues (`gate_open`, `gate_close`, `plate_click`, `switch_thunk`). Player/HUD session unaffected (no new HUD). Only shared file touched will be `config.py` (ROOM_SEQUENCE) in Phase 7.
+- **Validation:** Documentation-only; `git diff --check` clean.
+- **Next:** Phase 1 — implement schema, parsing, and loud validation in `src/lightbender/game/level.py` and `docs/LEVEL_FORMAT.md`. Then a tiny lab room (`_lab.json`) to prove data loads. Blocked by nothing.

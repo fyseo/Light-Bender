@@ -1,505 +1,224 @@
-# Design Journal — Light-Bender
+---
+## 13. "The Lockworks" — standalone test level design lock (2026-12-10)
 
-Working record of design thinking: decisions, alternatives we rejected, and ideas
-that are **not implemented yet**. `PLAN.md` §6d stays the locked visual spec;
-this file keeps the *reasoning* so a future session can pick a thread back up
-without re-litigating it.
+**Purpose:** A self-contained test level (pickable from the Levels Menu) that introduces and proves the new **signal/gate** and **aimable lamp** mechanics before they ship in the main sequence. Not a replacement for Rooms 1–2; a validation bed that can also be a good level.
 
-Status tags: **[locked]** = decided, **[wip]** = being built, **[idea]** = not
-scheduled, **[parked]** = deliberately deferred, **[open]** = needs a decision.
+**Theme:** The drowned lighthouse's machine room — a flooded gear-lock chamber where water pressure opens sluice gates. Gates are heavy chamfered slabs that sink into the floor; plates are pressure discs; switches are wall levers; sensors are floor runes that glow when lit. The "machinery" is the light: you manipulate beams to control the hydraulics.
+
+**Beat budget:** 4 zones × 1–2 beats each + a combine finale = 5–6 beats (post-tutorial budget).
+
+**Target feel:** First room where the block is a *dilemma*, not a key. Light is a tool you aim, not just a hazard. One "aha" per new mechanic, then a combine payoff.
 
 ---
 
-## 1. The problem we are solving
+### 13.1 Zone map & coordinates
 
-The first build shipped four rooms. Playing it felt thin:
+**Room bounds:** `[-23, 23, -17, 17]` (46 × 34 u). Perimeter walls at bounds ±0.5 u. Low walls (1.2 u) throughout; the drowned basin is visible over them.
 
-- Four rooms is too small for the game to feel finished.
-- Each room was one gesture: "one thing and I'm in the next room". No room asked
-  the player to plan, recover from a wrong placement, or combine two ideas.
-- Shipping every level is optional, but the game must feel **complete and fun**,
-  not slapped together.
+| Zone | X range | Z range | Gate | Exit |
+|---|---|---|---|---|
+| 0: Descent (teach switch) | `-20..-10` | `-15..-5` | G0 at `(-10, -10)` | — |
+| A: Threshold (cover + rotate) | `-10..2` | `-15..5` | G1 at `(2, -5)` | — |
+| B: The Weight (hold plate + extinguish + time) | `2..14` | `-15..5` | G2 at `(14, -5)` | — |
+| C: The Signal (sensor + aimable lamp) | `14..22` | `-15..5` | G3 at `(22, -5)` | — |
+| D: The Lockworks (combine) | `22..23` | `-15..17` | G4 at `(22, 15)` | Exit at `(22, 15)` r=1.1 |
 
-Target model: **Monument Valley** — a handful of authored chapters, each with
-several puzzle steps, a clear visual idea, and a mechanic that returns later in
-harder combinations. A 2–3 beat tutorial chapter is fine; after the tutorial,
-mechanics must recur.
+**Spawn:** `(-18, -10)` — Zone 0 dark alcove.
 
-**One-level-first polish lock (2026-12-08):** Before designing or tuning further
-rooms, focus on **one level (`room01.json`)** until every core detail feels
-right—the player look/cloak feel, fog & map-edge blending, controls (bolt, dash,
-grab), and basic UI. Only expand to subsequent rooms once this single-room
-vertical slice feels cohesive and intentional.
-
----
-
-## 2. Core loop and verbs
-
-Five verbs until Gate 5: **move, aim, bolt, grab/slide, dash**. Rotation is a
-modifier of grab, not a sixth verb.
-
-The loop is: read the light → decide where the dark should be → move a caster
-(block) or remove a lamp → walk the dark. Exposure is both health and ammo:
-standing in light drains the same meter that pays for bolts and dashes.
-
-Design consequence: **darkness is the resource, and blocks are how you make it.**
-Every puzzle is some arrangement of "put a solid thing between a lamp and the
-floor you need".
+**Interior walls** (axis-aligned, 1.2 u high, 0.5 u thick):
+- Zone dividers: vertical walls at `x = -10`, `x = 2`, `x = 14`, `x = 22` with 2 u gaps at gate positions.
+- Zone A beam corridor: vertical wall at `x = -4` from `z = -10` to `z = 5` with a 1 u gap — forces the plank shadow to cover both lamps.
+- Zone B beam corridor: vertical wall at `x = 8` from `z = -10` to `z = 5` — the block shadows this when *not* on the plate.
+- Zone C sensor corridor: open; the aimable lamp sits at `(18, -10)`.
+- Zone D exit hall: vertical wall at `x = 22` from `z = -5` to `z = 15` with a 2 u gap at G4.
 
 ---
 
-## 3. Puzzle grammar — the operation is the design unit
+### 13.2 Signal map
 
-The old rule was "one shadow shape per room". That is an *object* rule and it
-made rooms thin: once the shape was made, the room was over. Replaced by an
-*operation* vocabulary. A room is a sequence of operations, and the room card
-names the operation, not the verb.
+| ID | Type | Location | Params | Drives |
+|---|---|---|---|---|
+| `s0` | switch (latch) | `(-15, -10)` | radius 1.0 | G0 |
+| `p1` | plate (hold) | `(8, -10)` | radius 1.0 | G2 (and with `t1`) |
+| `t1` | timer | triggers on `p1` press | 4.0 s | G2 (and with `p1`) |
+| `r1` | sensor (want=dark) | `(19, -5)` | — | G3 |
+| `p2` | plate (hold) | `(22, 5)` | radius 1.0 | G4 |
+| `r2` | sensor (want=dark) | `(22, -5)` | — | G4 |
 
-| Operation | Meaning | Example beat |
+**Gate logic:**
+- G0: `s0` (latch — one press opens forever)
+- G1: none (always open after Zone A's switch; or wire to a second switch if we want — for now G1 is open by default; the puzzle is the corridor)
+- G2: `p1 AND t1` (plate held *and* timer running → 4 s window after stepping on plate)
+- G3: `r1` (sensor dark → gate opens)
+- G4: `p2 AND r2` (both must hold)
+
+**Latch behaviour:** Switches toggle and stay. Plates are momentary (hold). Sensors are continuous. Timers are one-shot on trigger, then expire.
+
+**Feedback protection:** Sensor rune at `(19, -5)` is placed *outside* G3's shadow when G3 is closed (G3 at `(22, -5)`, 2 u wide — sensor at 19 is 3 u away, safe). Same for r2 at `(22, -5)` — G4 is at `(22, 15)`, 20 u away, no interference.
+
+---
+
+### 13.3 Lamps & blocks
+
+| Zone | Lamp | Pos | Dir | Cone | Range | Color | Shatterable | Aimable | Aim arc | Aim speed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | L0 (ambient) | `(-18, -10)` | `[0,1]` | 90° | 10 | amber | no | no | — | — |
+| A | L1 | `(-8, -10)` | `[0,1]` | 60° | 20 | amber | yes | no | — | — |
+| A | L2 | `(-4, -2)` | `[1,0]` | 50° | 18 | amber | yes | no | — | — |
+| B | L3 (beam corridor) | `(4, -10)` | `[0,1]` | 40° | 24 | amber | yes | no | — | — |
+| C | L4 | `(18, -10)` | `[0,1]` | 70° | 25 | amber | **armored** | **yes** | 120° | 90°/s |
+| D | L5 | `(14, 10)` | `[-1,0]` | 60° | 30 | amber | yes | no | — | — |
+| D | L6 | `(26, 10)` | `[1,0]` | 50° | 20 | amber | yes | no | — | — |
+
+**Blocks:**
+| ID | Size | Start | Purpose |
+|---|---|---|---|
+| B0 | 3×1 plank | `(-6, -8)` | Zone A: rotate ~30–45°, slide to shadow both L1 and L2 across the doorway gap |
+| B1 | 1×1 | `(6, -8)` | Zone B: either on plate p1 *or* in beam corridor at `(8, -5)` |
+| B2 | 3×1 plank | `(18, -8)` | Zone C/D: flex — shadow L4 spill, or sensor r2, or L5/L6 in D |
+
+**Notes:**
+- L4 is **armored** (`shatterable: false`) so Zone C *cannot* be bypassed by bolting — the only way is to aim it away from the sensor.
+- L0 in Zone 0 is just atmosphere; it doesn't gate anything.
+- L5/L6 in Zone D create the final combine: exit hall is lit by two crossing beams; B2 must shadow the sensor r2 while B1 (or player) holds p2. The player dashes the remaining lit span (tuned ≤4.5 u).
+
+---
+
+### 13.4 Intended solution script (what the validator will replay)
+
+**Zone 0 — The Descent (1 beat):**
+1. Spawn in dark. Walk to switch `s0` at `(-15, -10)`. Press (click/Enter). G0 opens.
+2. Walk through G0 into Zone A.
+
+**Zone A — The Threshold (2 beats):**
+3. See two crossing beams (L1 north, L2 east) lighting the doorway at G1.
+4. Grab B0 (3×1 plank at `(-6, -8)`). Rotate to ~35° (wheel). Slide to `(-4, -5)` so its rotated shadow covers both beams across the 1 u gap in the `x = -4` wall.
+5. Walk the joined dark seam through G1 into Zone B.
+
+**Zone B — The Weight (2 beats):**
+6. See plate `p1` at `(8, -10)` and beam corridor lit by L3 ahead. Block B1 starts at `(6, -8)`.
+7. **Critical choice:** Put B1 on `p1` (G2 opens, timer `t1` starts 4 s) *and* shatter L3 → run dark corridor before relight.
+   - If you instead put B1 in the corridor (shadowing L3), plate is empty → G2 stays closed → no exit.
+   - If you put B1 on plate but don't shatter L3 → corridor lit → bleachout before G2.
+8. After shatter, dash/walk through G2 into Zone C (4 s window, ~14 u corridor = doable at 5.4 u/s + dash).
+
+**Zone C — The Signal (2 beats):**
+9. See sensor rune `r1` at `(19, -5)` lit by aimable L4 at `(18, -10)`. G3 is closed.
+10. RMB-grab L4 (cursor on lamp, within range). Rotate (wheel) to point at dead wall `x = 22` (angle ~0°). Sensor goes dark → G3 opens.
+11. Walk through G3 into Zone D.
+
+**Zone D — The Lockworks (combine, 1–2 beats):**
+12. Exit hall lit by L5 (west) and L6 (south). Sensor `r2` at `(22, -5)` lit by L6. Plate `p2` at `(22, 5)` empty. G4 closed.
+13. B2 (3×1) is at `(18, -8)`. Slide/rotate B2 to shadow `r2` (e.g., at `(20, -5)` angled).
+14. Player stands on `p2` (or places B1 there if carried — but B1 is likely left in Zone B). `p2 AND r2` → G4 opens.
+15. Dash the final lit span (tuned to ≤4.5 u from `p2` to exit) → escape.
+
+**Total exposure checkpoints:**
+- Zone A: ~0 (all dark if solved)
+- Zone B: 0 if shatter + run in 4 s; ~30/s × 2 s = 60 if slow (dash saves)
+- Zone C: 0 (aim is instant, walk is dark)
+- Zone D: 1 dash (18) + ~1 s lit = ~48 max → survives at 100, tight at 60 (needs the dash)
+
+---
+
+### 13.5 Bypass list (must fail)
+
+| Bypass attempt | Why it must fail | How we block it |
 |---|---|---|
-| **Cover** | Put a caster between a lamp and a spot you must stand on | Block slides into a beam; a dark pocket appears |
-| **Join** | Make two shadows touch so the dark is continuous | Block shadow meets a wall shadow at a wall end |
-| **Aim** | Point a lamp (or a shatter) at the place you need dark | Rotate a prism so the beam sweeps the exit |
-| **Extinguish** | Remove a light source for good | Bolt a lamp; the room goes dark |
-| **Cross** | Traverse a gap that is only safe while a shadow is held | Dash between two shadow islands |
-| **Combine** | Two of the above in one committed arrangement | Shadow a doorway, then shatter the lamp behind it |
-
-Rules of thumb agreed so far:
-
-- **[locked]** Drop "one shadow shape per room". The unit is the operation.
-- **[locked]** Tutorial rooms: 2–3 beats. Later rooms: 4–5 beats.
-- **[locked]** After the tutorial, every room uses at least two operations.
-- **[locked]** Room cards name the operation ("Join the shadows"), not the verb
-  ("Slide the block").
-- **[idea]** A later "mastery" room may ask for the same operation three times
-  under time pressure, instead of adding a new one.
+| Bolt L4 in Zone C | L4 is armored (`shatterable: false`) | Lamp spec |
+| Dash Zone B corridor without shattering L3 | Corridor ~14 u > 4.5 u dash | Geometry |
+| Grab L4 through wall in Zone C | No LOS needed for grab, but L4 is 8 u from wall — out of 1.6 u range | Distance |
+| Put B1 in corridor *and* on p1 | One block, two places; grab is instant but you must walk between | Engine constraint |
+| Bolt L3 then put B1 on p1, walk slow | L3 relights in 4.5 s (4 s shatter + 0.5 flicker); corridor is ~14 u = 2.6 s walk; tight but possible — *this is an intended skill expression, not a bypass* | Tuning (corridor length) |
+| Bolt L5/L6 in Zone D instead of using B2 | L5/L6 are shatterable, but both must be dark simultaneously for r2; bolting one leaves the other lighting r2; G4 needs `p2 AND r2` | Signal logic |
+| Player stands on p2, grabs B2 to shadow r2 from p2 | p2 at `(22,5)`, r2 at `(22,-5)` — 10 u apart, grab range 1.6 u | Geometry |
+| Dash from p2 to exit without B2 on r2 | r2 lit → G4 closed | Gate logic |
+| Walk around perimeter to exit | Perimeter walls close at bounds | Bounds walls |
+| Shoot bolt at L0 in Zone 0 | L0 not gating anything; harmless | Design |
 
 ---
 
-## 4. Room briefs
+### 13.6 Acceptance criteria (per zone)
 
-### Room 1 — "Awakening" (shipped)
-Teaches **cover** in its simplest form: one lamp, one block, one dark corridor.
-Kept as-is for now; it is the tutorial's first beat and it works.
+| Zone | Check |
+|---|---|
+| 0 | `s0` press → G0 opens; no-action route none; solved route dark; replay 100/60 passes |
+| A | No unrotated B0 placement creates dark path; intended angle + position does; G1 passable; replay 100/60 passes |
+| B | Plate empty → G2 closed; plate held + L3 alive → route fails; plate held + L3 shattered → route passes at 100 and 60 within 4 s; no bolt-only bypass; replay 100/60 passes |
+| C | Default L4 angle → G3 closed; L4 aimed at dead wall → G3 open; dark route exists; no bolt bypass (L4 armored); replay 100/60 passes |
+| D | `p2` alone → G4 closed; `r2` alone → G4 closed; both → G4 open; dark route from p2 to exit requires B2 on r2 + dash; replay 100/60 passes |
 
-### Room 2 — "The Lever" → candidate "The Seam" **[wip]**
-
-**Why replace it.** The shipped room is a one-cell nudge: the block starts
-grabbable at spawn and the whole puzzle is `(-5,4) → (-5,5)`. The player does not
-learn anything about *why* the shadow works. It also has a hint that says "across
-the chamber" for a one-cell move.
-
-**The idea.** A broken wall with a doorway; a lamp pours a beam through it. The
-beam splits the far side into west and east dark, and the doorway itself is the
-only crossing — but it is lit. A block placed in the beam *before* the doorway
-cuts a dark seam straight through the opening. The player walks the seam and is
-through.
-
-This teaches the real rule of the game: **a block in a beam makes a shadow you
-can walk in**, and the shadow is a place, not a decoration.
-
-**Design v2 (validator-passed 2026-12-02).** 30 × 24 room. Interior wall on
-`z = 0` with a 4 u gap centred on `x = 0`. A lamp at `(0, -9)` fires straight
-north through the gap: 30° cone, range 22, **armored** (`shatterable: false`).
-The player spawns far east in the dark at `(12, -9)`; the exit is the far
-north-west at `(-8, 9)`. A 3 × 1 plank starts in the dark at `(-4, -4)`; the
-player walks to `(-3, -3)`, grabs, and slides it to `(-2, -2)`. The plank's
-shadow covers the doorway's west half; the seam is the strip from `x = -2` to
-`x ≈ -1`. Validator: no-move dark route none, no dash route, no bolt bypass,
-solved route 37.0 u / 6.85 s, full-dark replay at exposure 100 and 60.
-
-**Why this geometry.** Three failed shapes came first:
-
-1. *Angled beam through the doorway.* The block could sit off the walking line,
-   but the beam crossed the gap at a shallow angle, so the lit band was under
-   1.5 u deep and a single dash cleared it. `_route(..., dash=True)` found a
-   bypass through the wall's shadow sliver.
-2. *Narrow 2 u gap.* Removed the walkable sliver but not the dash: the dash only
-   needs a dark landing, and the wall always throws a dark wedge beside the gap.
-3. *Straight beam, block in the doorway.* The block filled the opening it was
-   supposed to shadow.
-
-The passing shape is the third with the block **offset** to one side of a wide
-doorway: the plank shadows the west half, the east half stays lit, and the player
-walks the shadow *beside* the plank rather than through it. The lit crossing
-stays ~4 u thick, so no 4.5 u dash can clear it. General rule for seam rooms:
-**shadow a wide opening partially, and keep the walking lane beside the caster,
-not behind it.**
-
-**Beat list (4):**
-1. Spawn in the dark east half; see the beam standing in the broken wall; the
-   direct line to the exit is lit.
-2. Walk the long dark way around the lamp (south, then west) to the doorway.
-3. Find the plank; slide it once into the beam; the doorway's west half goes
-   dark.
-4. Walk the seam through the doorway, then the dark north-west route to the exit.
-
-**Open on this room:** the 37 u route is 6.9 s of pure walking plus the manual
-slide — check in a live playtest whether that reads as "a journey" or "a chore".
-If it is a chore, shorten the spawn-to-plank leg before touching the seam
-geometry. A second beat (drag the plank once more to widen the seam for a
-side pocket) is possible but not needed for the tutorial.
-
-### Room 3 — "The Dial" (shipped)
-**Aim** + **extinguish**: rotate the prism so the beam stops covering the route,
-then bolt the lamp. Existing validator passes. The 4 s window is not the binding
-constraint.
-
-### Room 4 — "The Sweep" (shipped)
-**Cross** under a moving light: a sweeping cone, shadow islands, and a dash
-route. Validated at sweep t = 0/3 s and a six-phase probe at 0.20 rad/s
-(43.8 u, 2 dashes, 7.43 s, 0 lit cells). The money-shot rehearsal is still open.
-
-### Room 5 — "The Gate" **[open]**
-Intended **combine** finale (block + bolt/shatter + dash). The NIM agent's route
-was rejected by the engine: first slide clamps, Block 1 is out of grab range,
-and a claimed dash starts inside a wall. The current `levels/room05.json` is an
-unvalidated draft outside `ROOM_SEQUENCE`. Redesign is deferred until the level
-direction is settled.
-
-### Chapter shape **[open]**
-How many chapters/rooms total is undecided. Working assumption: tutorial chapter
-= Rooms 1–2 (or 1–3), then chapters of 3–4 rooms that revisit the grammar in new
-combinations. Not committed.
+**Full-room acceptance:**
+- `tools/validate_level.py levels/lockworks.json` → `PASS`
+- No-action route (no blocks moved, no lamps shot, no dashes) → **none**
+- No-dash route (blocks moved, bolts fired, no dash) → **none** (Zone D requires dash)
+- Bolt-only bypass (shoot any lamp without moving blocks) → **none**
+- Exposure replay at 100 and 60 on intended solution → **both pass**
+- Live playtest: reads as a journey, not a chore; each zone teaches one new thing; combine feels earned.
 
 ---
 
-## 5. World backdrop — the drowned lighthouse **[locked]**
+### 13.7 Schema draft (for Phase 1 implementation)
 
-The world outside the play space is a drowned lighthouse in a deep-slate basin:
+```jsonc
+{
+  "name": "The Lockworks",
+  "hint": "Water rises where light falls. Aim the beam, weight the plate, open the way.",
+  "bounds": [-23, 23, -17, 17],
+  "spawn": [-18, -10],
+  "exit": {"x": 22, "z": 15, "radius": 1.1},
+  "walls": [ /* array of wall boxes, per LEVEL_FORMAT.md */ ],
+  "blocks": [ /* array of BlockSpec */ ],
+  "lamps": [
+    { /* existing fields */ "aimable": true, "aim_arc_deg": 120, "aim_speed_deg": 90 }
+  ],
+  "signals": [
+    {"id": "s0", "type": "switch", "x": -15, "z": -10, "radius": 1.0, "mode": "latch"},
+    {"id": "p1", "type": "plate", "x": 8, "z": -10, "radius": 1.0, "mode": "hold"},
+    {"id": "t1", "type": "timer", "seconds": 4.0, "trigger": "p1"},
+    {"id": "r1", "type": "sensor", "x": 19, "z": -5, "want": "dark"},
+    {"id": "p2", "type": "plate", "x": 22, "z": 5, "radius": 1.0, "mode": "hold"},
+    {"id": "r2", "type": "sensor", "x": 22, "z": -5, "want": "dark"}
+  ],
+  "gates": [
+    {"x": -10, "z": -10, "w": 2.0, "d": 0.5, "h": 1.2, "requires": ["s0"], "op": "and"},
+    {"x": 2, "z": -5, "w": 2.0, "d": 0.5, "h": 1.2, "requires": [], "op": "and"},
+    {"x": 14, "z": -5, "w": 2.0, "d": 0.5, "h": 1.2, "requires": ["p1", "t1"], "op": "and"},
+    {"x": 22, "z": -5, "w": 2.0, "d": 0.5, "h": 1.2, "requires": ["r1"], "op": "and"},
+    {"x": 22, "z": 15, "w": 2.0, "d": 0.5, "h": 1.2, "requires": ["p2", "r2"], "op": "and"}
+  ],
+  "backdrop": {"fog_start": 0.25, "fog_end": 6.0, "wall_fade": 0.8}
+}
+```
 
-- wide, still black water / wet stone floor at the basin edge;
-- distant **drowned fragments** — broken towers, arches and stair stubs half in
-  the water, low-contrast silhouettes;
-- **suspended mist** layers between the fragments for depth separation;
-- a **cool rim light** on the far architecture, so the void reads as a place and
-  not as a black clear-colour.
+**Signal `mode` values:**
+- `switch`: `"latch"` (toggle) or `"momentary"` (hold while pressed)
+- `plate`: `"hold"` (weight required) — player or block
+- `timer`: `"oneshot"` on trigger signal (runs for `seconds`, then expires)
+- `sensor`: `"want": "dark" | "lit"` — continuous evaluation
 
-Rules: it is backdrop only. It never affects `is_lit()`, exposure or collision,
-and it never adds a second light source to the gameplay lightmap. All geometry
-and texture stay procedural (RULES B.14). The first-pass visual is locked to
-cold slate with suspended mist layers and mirror-black water; future chapter
-palette swaps remain unscheduled.
-
-**Why it matters for level design:** the backdrop is what makes a room read as a
-place. Rooms currently end at a wall; the basin should be visible over/through
-the low walls so each room feels suspended in the same world.
-
----
-
-## 6. Character feel **[locked direction, detail open]**
-
-- A faceless **shadow phantom**, not a humanoid. No eyes or legs; use a clear
-  forward cowl (+Z at facing 0) and a grounded, tapering body rather than a
-  fabric robe.
-- **2026-12-10 visual revision:** remove the detached crescent mantle entirely;
-  its aim-following arc distracted from the silhouette. Keep the avatar
-  modestly larger than the previous pass, with a readable ash-silver edge and
-  only the tight floor shadow attached beneath the body.
-- The shadow stays deep ink (`#05070B`). No detached movement-wake circles,
-  floating shards, decorative arc, or cyan player glow.
-- Exposure damage should fray/erase the shadow from the hem upward. Keep only a
-  very small warm trace while the player is actually taking damage; no broad
-  orange fire, flicker, or embers.
-- The shot is a faceted **void shard** with a restrained muted-violet/ash rim
-  and short dark afterimages, not a bright cyan projectile. Its gameplay effect
-  and timing remain unchanged.
-- Movement should not leave separate circular floor-wake stamps. The small
-  shadow pool remains attached directly beneath the body.
-- No floating cyan blocks or crown above the hood; the exposure response stays
-  on the shadow fray and subtle ring, not on facial features or bright cloth.
-- Base footprint ≤ the 0.35 u collision radius.
-- The player never casts a shadow (RULES C.27). Self-cover would break the
-  lightmap truth.
-- **Shadow-sense** is cosmetic: a soft quadratic proximity lift on non-floor
-  geometry, radius 5.0 u (5.5 is a one-line fallback), `F3` toggles it. It must
-  never imply "safe" — the real safe zone is only `is_lit() == false`.
-- Still open: shoulder flare, hood proportions, chest core, cloak sway/bob, dash
-  trail.
-
-The feel target: a quiet, slightly wrong thing moving through a place that is
-afraid of the light. The silhouette and void-shot read come before animation.
+**Gate `op`:** `"and" | "or"` over `requires` list. Empty `requires` = always open.
 
 ---
 
-## 7. The guard **[parked]**
+### 13.8 Integration notes for other sessions
 
-Parked as "Topic 3" until the level grammar settles. Simplest version, not
-combat:
-
-- a **slow patrol** (waypoints from JSON, ~2 u/s) carrying a **small light cone**
-  (40°, 6 u, amber);
-- the cone is a *shadow source*, not a damage source: it changes where the dark
-  is, and the player solves around it;
-- alert state = pause 0.5 s + brighten, no chasing;
-- one patrol in one room only, as a proof of concept.
-
-Explicitly **not v1** (RULES C.22): no guards until Gate 5. The `Hazard` seam in
-`contracts.py` stays intact so this can be added without touching the shadow
-system.
+- **Audio session:** Needs 4 new cues: `gate_open` (heavy hydraulic), `gate_close`, `plate_click` (pressure engage/disengage), `switch_thunk` (lever). Reverb zone: "machine room" (longer tail). No music track needed yet — reuse Room 2 ambience or add a machine-room bed.
+- **Player/HUD session:** Do not touch `app.py`'s UI flow. The new level just needs to be in `ROOM_SEQUENCE` and dev-unlocked. No new HUD elements — signals/gates are diegetic.
+- **Both:** The only shared file this work touches is `config.py` (to add the room to `ROOM_SEQUENCE`). I'll make that edit in Phase 7 with a handoff.
 
 ---
 
-## 8. Engine constraints that shape design
+### 13.9 Phase plan recap
 
-These came out of reading the engine and building the probe. They are the
-"physics" of the puzzle grammar — design against them, not against intuition.
+| Phase | Focus | Est. risk |
+|---|---|---|
+| 0 | **This document** — design lock | Done |
+| 1 | Schema + parsing + validation (`level.py`) | Low |
+| 2 | Signal runtime + gates (lab room `_lab.json`) | **High** — feedback loops, lightmap signature |
+| 3 | Aimable lamp (rotate via grab) | Medium |
+| 4 | Visuals + audio hooks | Low–Medium |
+| 5+6 | Level content + validator branch | High (iteration) |
+| 7 | Integration, dev-unlock, live test | Low |
 
-1. **The truth is 2D, binary and infinite-height.** A point is lit iff it is in a
-   lamp cone and not in any caster shadow. Walls are full-height occluders at
-   1.2 u. No over/under, no penumbra damage, no player radius in `is_lit_at`
-   (only the centre is tested, so a body can overlap a lit fringe).
-2. **Only blocks are movable dark.** Walls are static; lamps are static (except
-   sweeps). A room's dark topology changes only when a block moves or a lamp is
-   shattered.
-3. **The 1 u block lattice vs 0.5 u walls.** A block cannot sit flush against the
-   long side of a half-thickness wall: the wall face is at `k ± 0.25`, so the
-   adjacent cell either overlaps or leaves a **0.25 u light slit**. Sealed joins
-   need wall ends, 1 u-thick walls, or half-integer wall faces.
-4. **Grab has no line of sight.** `try_grab` only checks distance (1.6 u) and the
-   cursor. You can grab through a wall. The design must not rely on "the player
-   can't reach it" unless geometry also blocks the grab cell.
-5. **Grab is instant and clamped.** `update_grab` teleports the block to a
-   snapped cell within `1.6 + 0.5 = 2.1 u` of the player. There is no tween, so a
-   "push it across the room" beat is really N discrete placements with a walk
-   between each. Budget them.
-6. **The caster blocks its own shadow entrance.** A block in a doorway shadows
-   the doorway but also fills it. Seam rooms therefore shadow a *wide* opening
-   partially and put the walking lane beside the caster, not behind it.
-7. **Bolt range is finite: 0.6 s × 22 u/s = 13.2 u.** A lamp farther than that
-   from any reachable cell cannot be sniped.
-8. **Lamps are shatterable by default (`shatterable: true`), and shattering
-   only ever adds dark.** A shatterable lamp is a *bypass* for any shadow puzzle
-   unless it is out of bolt range, lacks line of sight, or is explicitly marked
-   armored (`"shatterable": false`, introduced in Room 2 "The Seam").
-9. **The validator's route is dark-only.** `_route` accepts a path only through
-   clear, unlit 0.5 u nodes, with a 40-point dash penalty. `_replay_path` is the
-   exposure truth. A room "passes" only if the no-action route is absent and the
-   solved route survives exposure 100 and 60.
-10. **Exposure budget.** 100 max, −30/s in light, −8/s penumbra, +30/s in shadow
-    after 0.6 s. A full-light crossing costs 30 exposure per second; a bolt costs
-    8, a dash 18. "Cross the lit strip" is affordable, "walk the lit corridor" is
-    not.
-
----
-
-## 9. Open questions
-
-- **[open]** Chapter/room count and whether Rooms 1–2 or 1–3 are the tutorial.
-- **[open]** Guard rules (§7) — confirm "light cone, no chase" before building.
-- **[resolved 2026-12-09]** Audio: design answers collected (see §12).
-- **[open]** HUD/lore: needs its own design discussion; current copy is
-  placeholder.
-- **[open]** Do we accept lamp-sniping, or add a "lamps are armored / out of
-  range" rule to the level format?
-- **[open]** Whether "The Seam" is the right Room 2 or should be Room 3, with a
-  shorter teach-first room before it.
-
----
-
-## 11. Backdrop locked — cold slate (2026-12-02)
-
-**Palette:** deep blue-grey stone (#0B0E16 floor, #1B2430 grid), black water, amber
-(0.95, 0.65, 0.25) is the only warmth — lamps, exit pulse, ruin rim highlights.
-The player remains deep obsidian with a restrained ash edge; there are no eyes or
-cyan glow. The selected treatment is
-**suspended mist layers + mirror-black water** with a restrained amber catch at
-the basin edge and a cool rim on distant fragments. Mist drift and water ripple
-are subtle, procedural, and backdrop-only (never feed `is_lit()` or exposure).
-
-**Implementation:** `shaders/core/backdrop.{vert,frag}` rendered first in the
-geometry pass on a camera-relative far-plane quad, with depth testing/writes
-disabled for the pass and restored before room geometry. Its horizon is derived
-from the camera and the world-Y=0 basin plane instead of a fixed screen row.
-Low walls (1.2 u) let the basin/ruins show through the open view. Time uniform
-is driven by `App.time` (fixed 1/60 steps). `F2`/`F3` unchanged — backdrop is
-pure cosmetic.
-
-**Fog model (2026-12-03, signed off):** the backdrop is a near-black abyss
-with world-anchored radial fog. Each view ray is projected onto the `y=0`
-ground plane for fog *density*: fog starts at `fog_start` (fraction of the room
-half-extent) and becomes opaque `fog_end` units past the bounds, so the room
-centre cannot see the far basin and fog thickens outward. The wisp *texture* is
-sampled on a fixed-height mist layer (`y=3`) instead, so it has true world
-parallax: the pattern slides with the world as you walk instead of riding the
-camera. The fog itself is five rotated, domain-warped value-noise octaves biased
-toward the higher frequencies, so it reads as fine drifting grain rather than a
-flat sheet or large value-noise cells; wisp strength grows with radial distance.
-Under it sits a world-anchored near-black water plane (ray/plane intersection,
-ripple textured in world XZ) that the fog melts into at the horizon. The old
-screen-space "ruins" rectangles were deleted: they were `v_uv`-based,
-camera-locked, and read as random props rather than distant architecture.
-Distant silhouettes, if wanted later, must be world-space.
-
-**Fog model update (2026-12-08, level-anchored curtain):** live review rejected
-the old model for four reasons. The amber `horizon_catch` read as a leftover
-yellow ring. The near water was much darker than the fog, so it read as a dark
-disc inside that ring. The upward-ray density used
-`camera.xz + ray.xz * BASIN_RADIUS`, so the fog ring followed the player. And
-the wisp texture sat on a 3 u mist layer, producing ~96 px of screen slide for a
-1 u walk, which read as the pattern moving opposite to the player. The
-replacement samples the whole backdrop on a **level-anchored ground plane**:
-the plane distance still comes from the camera height for correct perspective,
-but the pattern origin is the room centre, so a player step does not translate
-the grain. The locked 52-degree camera means the visible backdrop is mostly that
-water/fog plane, not a sky band, which is why the old amber "horizon" and the
-dark water disc appeared mid-frame. The fog and water share that coordinate
-frame. The fog is
-five-octave domain-warped noise with a wide `ABYSS..MIST` colour range, so it
-reads as many small parts rather than one flat sheet. The water fades into the
-same fog by `fog_end`, removing the dark disc. The amber term is deleted. Walls
-(IDs 10-99 only) fade at the top and on their outer edge to the same mist
-colour, so the silhouette dissolves into the fog; the shadowed floor stays
-exactly black (B.17). `fog_start` now means units outside the bounds (default
-0.25) and `fog_end` units outside (default 6.0). The composite dither and the
-post-composite review rule are unchanged.
-
-**Dark-gradient banding (2026-12-03):** the final composite is so dark that an
-8-bit framebuffer exposes only ~24 levels across the whole backdrop, turning the
-smooth radial falloff into large contour plates that look like fake geometry.
-The composite now adds sub-LSB interleaved-gradient-noise dither, masked by
-luminance so an exactly-black shadowed floor pixel stays exactly 0 (RULES B.17).
-Visual review must use the post-composite back buffer, not the HDR preview:
-`tools/capture_frame.py` reads the pre-composite target and is brighter than the
-live image. `tools/verify_fog_world_anchor.py` moves the player 1u (the camera
-follows 1:1) and phase-correlates two backdrop-only captures; on the `y = 0..-0.8`
-world-anchored plane, a `~25..85 px` shift (`WORLD_ANCHORED`) matches the floor
-projection (0 px = camera-locked regression; >85 px = elevated foreground slide).
-
-**Future per-chapter shifts:** the journal notes we may swap palettes for an
-epilogue or late chapter (petrol teal, warm dusk, near-mono), but cold slate is
-the baseline for the main journey.
-
-**Validation:** `main.py --selftest` → `SELFTEST_OK frames=120
-edge_coverage=1.32%`; all 9 unit tests pass; `tools/validate_level.py` Rooms 1
-and 2 PASS. Variant-only captures cover 4 mist × 4 water × 3 camera positions;
-full live visual playtest remains open.
-
----
-
-## 12. Session log
-
-- **2026-12-02** — Design direction locked: operation grammar, beat budget,
-  room-card wording, guard parked, Room 5 deferred. "The Seam" chosen as the
-  Room 2 candidate; probe confirmed a diagonal beam through a doorway is the
-  only arrangement that yields a dark route on both sides of the wall.
-- **2026-12-02** — "The Seam" rebuilt and validator-passed. Three geometries
-  failed the dash/self-block checks before the centred-beam, offset-plank version
-  passed (37.0 u, 6.85 s, 0 lit cells, replays at 100/60). The lamp is armored
-  (`shatterable: false`) because every shatterable lamp in a shadow room is a
-  bypass. Room 2's validator branch is now a real beat check (dark stand cell,
-  grab, single placement, route duration, replays) instead of the old `(-5,5)`
-  nudge.
-- **2026-12-02** — Backdrop locked to cold slate. Shader renders at infinite
-  depth behind room geometry; low walls frame the drowned basin and distant
-  ruins in every room. Subtle mist drift and water ripple driven by `App.time`.
-  Future chapter palette swaps noted but not scheduled.
-- **2026-12-02** — First backdrop pass refined to a camera-relative far-plane
-  quad with a world-Y=0 basin horizon. Selected suspended mist layers and
-  mirror-black water after variant captures; live visual room review remains.
-- **2026-12-03** — Live review rejected the bright backdrop and the screen-space
-  "ruins" rectangles. Reworked the shader to a near-black abyss with
-  world-anchored radial fog (starts just inside the perimeter, thickens past the
-  bounds) built from five rotated, domain-warped noise octaves on a fixed-height
-  mist layer, and added a world-anchored near-black water plane under it.
-  `fog_start` redefined as a 0..1 fraction of the room half-extent; `fog_end`
-  remains units beyond the bounds. Added composite dithering after discovering
-  the dark gradient banded into fake-looking plates at 8 bits. The world-anchor
-  test (1 u camera move) now measures ~96 px of fog shift, confidence 0.998.
-- **2026-12-08** - Replaced the world-parallax fog with a level-anchored ground
-  plane after live review: removed the amber horizon ring and the camera-centred
-  density ring, matched the water to the fog base, and blended wall tops and
-  exterior edges into the mist. The fog no longer slides opposite the player;
-  the stability check now expects a near-zero screen shift instead of ~96 px of
-  parallax.
-- **2026-12-08 (Gemini audit & fix)** — Diagnosed why the 2026-12-08 fog was not
-  anchored to the map: `water_xz` used `room_center + ray.xz * dist` (ignoring
-  `uCameraPos.xz`), locking both grain and `rect_sdf` to the screen, and both
-  `backdrop.frag` and `geometry.frag` had a `uRoomBounds` swizzle bug
-  (`(xy + zw) * 0.5` instead of `(x+y, z+w) * 0.5`). Fixed world-anchoring on
-  `y = 0` (mist + bounds) and `y = -0.8` (sunken basin water + deep mist),
-  softened mist-faded wall silhouettes in `edge.frag`, added explicit MRT output
-  to `backdrop.frag`, wired `App.__init__` backdrop loading, `F5` backdrop
-  reload, `F4` backdrop toggle (`RULES.md` B.19), strict `level.py` backdrop
-  validation, and light-grey player eyes.
-- **2026-12-08 (Room 1 feel pass)** — Locked **one-level-first** polish focus.
-  Removed floating blue bolt-core cubes from above the player's head, rebuilt
-  the player lower (~1.02 u) and darker with a floor-hugging cloak pool and
-  dash afterimage trail, blended map edges (trimmed protruding floor shelf,
-  faded perimeter grid lines, added perimeter mist hug), upgraded the
-  shadow-bolt to an oriented mid-height shard with a 3-segment trail, and
-  hardened dash (mid-path wall check, cursor-aimed standing dash, removed
-  accidental exit-disc fizzle flash).
-- **2026-12-08 (Living Shadow Wisp redesign)** — Dropped the old hooded-cylinder
-  placeholder completely. Locked a Monument-Valley-inspired **living shadow
-  wisp**: a low (~0.68 u) swept-back shadow crest emerging from a soft,
-  edge-free shader-driven **living cloak aura** (`mode = 2`) that pulses in idle
-  and stretches behind movement/dash. Fixed the root cause of the player not
-  blending into darkness (shadow-sense was applying 100% blue-grey lift at
-  `sense_dist == 0` on the player itself). Made the ultra-thin exposure ring
-  fade out completely at 100% exposure for zero UI clutter in safe shadow.
-- **2026-12-08 (12-point player design locked & built)** — Replaced the wisp
-  blob with a minimalist *Monument Valley* / *Journey* robed shadow (~0.84 u
-  tall, no eyes): crisp 8-sided cloak, 5-segment physics trailing scarf with a
-  pale ash-silver glowing edge, 8 low drifting shadow shards (rising burning
-  embers in light), and real-time shader-animated curling floor tendrils
-  (`mode = 2`). Added dedicated ink & burn shader (`mode = 3`) so the core
-  stays matte black ink in light while edges/hem sear hot amber-white. Idle
-  settles into the floor after 0.45 s; crest points toward cursor aim; dash
-  collapses into a flat shadow streak; exposure ring stays hidden above 88%.
-- **2026-12-08 (Monument Valley minimal UI & chapter flow)** - Locked and built
-  the D6/D0 UI flow: slow dark Title screen (`LIGHT-BENDER / THE LAST
-  LIGHTHOUSE`) with pulsing geometric diamond cue (no `"PRESS ENTER"` text) ->
-  smooth fade to Level Intro Curtain (`I AWAKENING` + whisper, starts dark and
-  lightens gently to reveal the room, waits for click) -> active play with zero
-  persistent bars, a single minimal top-left `||` pause glyph opening a `56 px`
-  top bar (`X`, `RESTART`, `SOUND`, right-side `LEAVE LEVEL` / `QUIT`), an
-  interactive/damage-aware minimal reticle, and a horizontal architectural
-  Levels Menu (`CHAPTERS`) unveiled after Room 1.
-- **2026-12-08 (clean title, crane reveal & ESC navigation)** - Removed the live
-  level from behind the title and chapter menu. The title is now a pure slate
-  (`TITLE_VEIL = 1.0`) with only the wordmark, subtitle, and breathing diamond.
-  Clicking it starts a `1.6 s` crane-down reveal: the camera starts `6 u` high,
-  the veil lifts from `1.0` to `0.30`, and the chapter card (`I AWAKENING` +
-  whisper) fades in, then auto-advances after `2.8 s` (click skips). `ESC` is
-  now menu navigation rather than a direct quit: play -> pause bar, pause ->
-  resume, chapter card -> its origin screen, Chapters -> clean title, title ->
-  pause/quit bar. The pause bar, chapter menu, and title hide the world and the
-  shader reticle. Transition fades slowed to `2.0 / s`, and the exit-clear fade
-  now guards `_fade_dir == 0` so the exit cannot re-fire every frame.
-- **2026-12-08 (icon pause bar & settings modal)** - Replaced the pause bar's
-  text buttons with six procedural line icons (`UiShapes`: X, restart ring,
-  gear, leave door, power) and drew labels only on hover in the bitmap font, so
-  the bar stays a single architectural hairline in play. Added a centered
-  Settings modal over a `0.62` veil: master-volume slider (drag or Left/Right),
-  mute and VSync toggles, three display-mode chips (windowed / borderless /
-  fullscreen), resolution and refresh steppers, and a BACK row. Display changes
-  apply immediately through `engine.window.apply_display_settings()` and the
-  render targets resize in place; every change persists to
-  `%APPDATA%\Light-Bender\settings.json`. First launch defaults to borderless
-  fullscreen at volume `0.8` with VSync on; `LIGHTBENDER_WINDOWED=1` keeps
-  selftest and capture tools in a window. The 5x7 atlas has no `%` glyph, so
-  the volume readout is a bare integer. ESC closes the modal one layer at a
-  time, and QUIT now opens a YES/NO confirmation strip instead of closing the
-  window on the first click.
-- **2026-12-09 (Audio design locked)** — Collected 12 design answers from the user,
-  resolving the "10+ questions" gate. Key decisions:
-  * **Aesthetic:** Ethereal mystery — sparse, harmonic, otherworldly.
-  * **Diegetic/UI:** Hybrid — context-dependent (bolts/dash diegetic, menus abstract).
-  * **Music:** Room-specific themes (5 rooms) + title track + ending track.
-  * **Ambient:** Room-specific beds (water, wind, machinery per room).
-  * **Exposure coupling:** Low-pass filter + pitch shift as exposure drops; no heartbeat.
-  * **Bolt vs Shatter:** Differentiated by tail (bolt = electric crack decay; shatter = resonant glass ring).
-  * **Spatialization:** Reverb zones per room area + slight distance attenuation; mostly center.
-  * **Dynamic range:** Balanced — cues and ambient close in level.
-  * **Missing cues:** Only important/subtle (block slide, wall hit, exit pulse); no footsteps.
-  * **Format:** 48kHz stereo, no size limit; deterministic seed retained.
-  * **Accessibility:** Minimal visual (HUD exposure ring + bolt core diamonds); mute silences all.
-  * **Timbres:** No preference — synthesis driven by aesthetic.
-  Next: rewrite `tools/gen_audio.py` for 48kHz, room-specific ambiences/music, exposure-coupled synthesis, and reverb modeling.
-- **2026-12-10 (Player readability & exposure arc)** — Moved the thin exposure
-  indicator from the player to a screen-space arc around the cursor, retaining
-  its hidden-at-safe-exposure behavior and remaining-meter meaning. At light
-  boundaries, the character stays visible while only the floor shadow pool is
-  clipped to the dark region. Player light/danger uniforms are synchronized
-  when loading or restarting a room so the intro uses actual spawn lighting.
+**Next:** Phase 1 — implement the schema, parsing, and loud validation in `src/lightbender/game/level.py` and `docs/LEVEL_FORMAT.md`. Then a tiny lab room to prove the data loads.
