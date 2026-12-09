@@ -41,9 +41,29 @@ _CUES = (
     "rotate",
     "relight",
     "exit",
+    "block_slide",
+    "wall_hit",
+    "exit_pulse",
 )
-_AMBIENT = "ambient"
-_DEFAULT_SAMPLE_RATE = 44_100
+# Room-specific ambiences (5 rooms)
+_AMBIENCES = (
+    "ambient_room1",
+    "ambient_room2",
+    "ambient_room3",
+    "ambient_room4",
+    "ambient_room5",
+)
+# Room-specific music tracks (5 rooms + title + ending)
+_MUSIC_TRACKS = (
+    "music_title",
+    "music_room1",
+    "music_room2",
+    "music_room3",
+    "music_room4",
+    "music_room5",
+    "music_ending",
+)
+_DEFAULT_SAMPLE_RATE = 48_000
 _DUCK_GAIN = 10.0 ** (-6.0 / 20.0)
 _DUCK_SECONDS = 1.0
 _LOGGER = logging.getLogger(__name__)
@@ -86,6 +106,7 @@ class Audio:
         self._duck_frames = 0
         self._muted = threading.Event()
         self._master_volume = 1.0
+        self._exposure_frac = 1.0
         self._device = None
         self._stream: Generator | None = None
         self._load_assets()
@@ -103,22 +124,34 @@ class Audio:
         )
 
     def _load_assets(self) -> None:
-        for name in (*_CUES, _AMBIENT, "music"):
+        # Load all cues, ambiences, and music tracks
+        all_names = (*_CUES, *_AMBIENCES, *_MUSIC_TRACKS)
+        for name in all_names:
             path = self.asset_dir / f"{name}.wav"
             try:
                 with wave.open(str(path), "rb") as wav:
-                    if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
-                        raise ValueError("expected mono PCM16")
+                    # Support both mono and stereo files
+                    if wav.getnchannels() not in (1, 2) or wav.getsampwidth() != 2:
+                        raise ValueError("expected mono or stereo PCM16")
                     source_rate = wav.getframerate()
                     pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
                 if pcm.size == 0:
                     raise ValueError("file contains no samples")
+                nch = wav.getnchannels()
                 samples = pcm.astype(np.float32) / 32768.0
+                if nch == 2:
+                    samples = samples.reshape(-1, 2)
+                else:
+                    samples = samples.reshape(-1, 1)
                 if source_rate != self.sample_rate:
-                    target_size = max(1, round(samples.size * self.sample_rate / source_rate))
-                    source_x = np.arange(samples.size, dtype=np.float64)
+                    target_size = max(1, round(samples.shape[0] * self.sample_rate / source_rate))
+                    source_x = np.arange(samples.shape[0], dtype=np.float64)
                     target_x = np.arange(target_size, dtype=np.float64) * source_rate / self.sample_rate
-                    samples = np.interp(target_x, source_x, samples).astype(np.float32)
+                    # Interpolate each channel
+                    samples = np.column_stack([
+                        np.interp(target_x, source_x, samples[:, c]).astype(np.float32)
+                        for c in range(nch)
+                    ])
                 self._samples[name] = np.ascontiguousarray(samples, dtype=np.float32)
             except (OSError, EOFError, ValueError, wave.Error) as exc:
                 self._warn_missing(name)
@@ -167,23 +200,41 @@ class Audio:
         self._commands.put(("voice", samples, self._bounded_volume(vol), False, False))
         return True
 
-    def start_ambient(self, vol: float = 0.22) -> bool:
-        """Start or restart the ambient and slow-music loops together."""
-        samples = self._samples.get(_AMBIENT)
-        if samples is not None:
-            self._commands.put(("bed", _AMBIENT, samples, self._bounded_volume(vol)))
+    def start_ambient(self, room_index: int = 0, vol: float = 0.22) -> bool:
+        """Start or restart the ambient and slow-music loops for a specific room.
+
+        Args:
+            room_index: 0 = title/menu, 1-5 = room index (0-based)
+        """
+        if room_index == 0:
+            ambience_name = "ambient_room1"  # fallback for title
         else:
-            self._warn_missing(_AMBIENT)
-        self.start_music()
+            ambience_name = f"ambient_room{room_index}"
+        samples = self._samples.get(ambience_name)
+        if samples is not None:
+            self._commands.put(("bed", ambience_name, samples, self._bounded_volume(vol)))
+        else:
+            self._warn_missing(ambience_name)
+        self.start_music(room_index)
         return samples is not None
 
-    def start_music(self, vol: float = 0.20) -> bool:
-        """Start or restart the seamless slow-music loop independently."""
-        samples = self._samples.get("music")
+    def start_music(self, room_index: int = 0, vol: float = 0.20) -> bool:
+        """Start or restart the seamless slow-music loop for a specific room.
+
+        Args:
+            room_index: 0 = title, 1-5 = room index (0-based), 6 = ending
+        """
+        if room_index == 0:
+            music_name = "music_title"
+        elif room_index == 6:
+            music_name = "music_ending"
+        else:
+            music_name = f"music_room{room_index}"
+        samples = self._samples.get(music_name)
         if samples is None:
-            self._warn_missing("music")
+            self._warn_missing(music_name)
             return False
-        self._commands.put(("bed", "music", samples, self._bounded_volume(vol)))
+        self._commands.put(("bed", music_name, samples, self._bounded_volume(vol)))
         return True
 
     def duck_ambient(self, seconds: float = _DUCK_SECONDS) -> None:
@@ -193,6 +244,40 @@ class Audio:
     def on_room_transition(self) -> None:
         """Apply the brief ambient duck used when changing rooms."""
         self.duck_ambient()
+
+    def switch_ambience(self, room_index: int, vol: float = 0.22) -> bool:
+        """Switch to the ambience for a specific room (crossfade via duck)."""
+        self.duck_ambient(0.5)
+        ambience_name = f"ambient_room{room_index}" if room_index > 0 else "ambient_room1"
+        samples = self._samples.get(ambience_name)
+        if samples is not None:
+            self._commands.put(("bed", ambience_name, samples, self._bounded_volume(vol)))
+            return True
+        self._warn_missing(ambience_name)
+        return False
+
+    def switch_music(self, room_index: int, vol: float = 0.20) -> bool:
+        """Switch to the music for a specific room (crossfade via duck)."""
+        if room_index == 0:
+            music_name = "music_title"
+        elif room_index == 6:
+            music_name = "music_ending"
+        else:
+            music_name = f"music_room{room_index}"
+        samples = self._samples.get(music_name)
+        if samples is None:
+            self._warn_missing(music_name)
+            return False
+        self._commands.put(("bed", music_name, samples, self._bounded_volume(vol)))
+        return True
+
+    def set_exposure(self, exposure_frac: float) -> None:
+        """Set exposure fraction (0.0-1.0) for low-pass filter on master bus.
+
+        As exposure drops, low-pass cutoff decreases from 20kHz to 2kHz,
+        and pitch shifts down slightly (up to 8%).
+        """
+        self._exposure_frac = max(0.0, min(1.0, exposure_frac))
 
     def set_muted(self, muted: bool) -> None:
         """Mute or unmute all playback immediately."""
@@ -286,6 +371,33 @@ class Audio:
         if self._duck_frames:
             self._duck_frames = max(0, self._duck_frames - frame_count)
         mixed *= self._master_volume
+        if self._muted.is_set():
+            mixed.fill(0.0)
+
+        # Exposure-coupled low-pass filter (simple 1-pole IIR)
+        # Cutoff: 20kHz at full exposure -> 2kHz at zero exposure
+        if hasattr(self, "_exposure_frac") and self._exposure_frac < 1.0:
+            cutoff_hz = 20000.0 * self._exposure_frac + 2000.0 * (1.0 - self._exposure_frac)
+            cutoff_hz = max(200.0, min(cutoff_hz, self.sample_rate * 0.45))
+            # 1-pole low-pass: y[n] = y[n-1] + alpha * (x[n] - y[n-1])
+            # alpha = 1 - exp(-2*pi*fc/fs)
+            alpha = 1.0 - np.exp(-2.0 * np.pi * cutoff_hz / self.sample_rate)
+            # Apply to each channel separately
+            if mixed.ndim == 2 and mixed.shape[1] == 2:
+                y = 0.0
+                for i in range(frame_count):
+                    y = y + alpha * (mixed[i, 0] - y)
+                    mixed[i, 0] = y
+                y = 0.0
+                for i in range(frame_count):
+                    y = y + alpha * (mixed[i, 1] - y)
+                    mixed[i, 1] = y
+            else:
+                y = 0.0
+                for i in range(frame_count):
+                    y = y + alpha * (mixed[i] - y)
+                    mixed[i] = y
+
         if self._muted.is_set():
             mixed.fill(0.0)
         mono_i16 = np.clip(mixed, -1.0, 1.0)

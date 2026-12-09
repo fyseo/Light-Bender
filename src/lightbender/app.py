@@ -177,7 +177,7 @@ class App:
         self.audio = Audio()
         self.audio.set_volume(self.settings.master_volume)
         self.audio.set_muted(self.settings.muted)
-        self.audio.start_ambient()
+        self.audio.start_ambient(room_index=0)  # Title screen
         self._closed = False
         self.camera = Camera()
 
@@ -897,6 +897,10 @@ class App:
         self.camera.snap_to(self._focus())
         self.camera.begin_settle(1.2)
 
+        # Switch to room-specific ambience and music (1-based room index for audio)
+        self.audio.switch_ambience(index + 1)
+        self.audio.switch_music(index + 1)
+
     def _advance_room(self) -> None:
         """Unlock the next room and move to the Levels Menu (or Victory on final)."""
         cleared = self.room.name
@@ -905,6 +909,8 @@ class App:
         if next_index < len(config.ROOM_SEQUENCE):
             self._unlocked_rooms = max(self._unlocked_rooms, next_index + 1)
             self.audio.on_room_transition()
+            # Switch to title/levels menu music
+            self.audio.switch_music(0)
             print(
                 f"[room] cleared {cleared} -> levels menu "
                 f"(unlocked {self._unlocked_rooms}/{len(config.ROOM_SEQUENCE)})"
@@ -915,6 +921,8 @@ class App:
         self.renderer.screen_warn = 0.0
         self.state.transition(GameState.VICTORY)
         self._ui_mode = "victory"
+        # Play ending music
+        self.audio.switch_music(6)
         print(f"[room] sequence complete after {cleared}")
 
     def _open_levels_menu(self) -> None:
@@ -1314,6 +1322,7 @@ class App:
                 self._dash_trail.append((float(player.pos.x), float(player.pos.z), float(player.facing), 0.24))
             else:
                 self._dash_fizzle_flash = 0.28
+                self.audio.play("wall_hit", 0.5)
                 print("[dash] fizzle: no dark landing")
 
         dash_was_active = player.dash_left > 0.0
@@ -1340,6 +1349,9 @@ class App:
         if self._grabbing:
             if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
                 update_grab(world, aim, dt)
+                # Play block slide sound occasionally while sliding
+                if int(self.time * 8) % 8 == 0:
+                    self.audio.play("block_slide", 0.3)
             else:
                 release_grab(world)
                 self._grabbing = False
@@ -1382,6 +1394,9 @@ class App:
         fizzle = min(1.0, self._dash_fizzle_flash / 0.28)
         self.renderer.player_danger = danger
         self.renderer.player_lit = 1.0 if lit else 0.0
+
+        # Update audio exposure fraction for low-pass filter
+        self.audio.set_exposure(fraction)
 
         # Aim-tracking crest orientation (leans toward cursor while scarf trails movement).
         if aim is not None and math.hypot(aim[0] - player.pos.x, aim[1] - player.pos.z) > 0.2:
@@ -1477,6 +1492,14 @@ class App:
         if world.at_exit() and not lit and self._fade_dir == 0:
             self.audio.play("exit")
             self._advance_room()
+
+        # Subtle exit pulse when near exit (guides player)
+        if not lit and self._fade_dir == 0:
+            player = self.world.player
+            exit_x, exit_z = self.room.exit.x, self.room.exit.z
+            dist = math.hypot(player.pos.x - exit_x, player.pos.z - exit_z)
+            if dist < 6.0 and int(self.time * 2) % 2 == 0:
+                self.audio.play("exit_pulse", 0.15)
 
         # --- meta keys ------------------------------------------------------
         if self.input.pressed(glfw.KEY_F2):
