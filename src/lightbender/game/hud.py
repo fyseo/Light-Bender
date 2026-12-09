@@ -5,12 +5,12 @@ Integration contract
 Call :func:`build_hud_frame` once per rendered frame with the player's world
 ``(x, z)``, the *existing* exposure value, viewport dimensions, UI state, and
 any projected screen rectangles occupied by lamps or the exit. Draw
-``frame.exposure_ring`` as a camera-facing ring at its world-space centre and
-radius; draw ``frame.bolt_core`` as three camera-facing cyan diamonds above the
-player. The core is only an ability-ready indicator: its three facets all dim
-when the caller reports that the bolt is unavailable. The caller should derive
-that fact from the existing exposure/cooldown rules. It stores no ammo and
-never changes the shared exposure rules.
+``frame.exposure_ring`` as a screen-space arc around the cursor reticle; draw
+``frame.bolt_core`` as three camera-facing cyan diamonds above the player. The
+core is only an ability-ready indicator: its three facets all dim when the
+caller reports that the bolt is unavailable. The caller should derive that
+fact from the existing exposure/cooldown rules. It stores no ammo and never
+changes the shared exposure rules.
 
 Draw each :class:`TextCommand` at its pixel ``(x, y)`` using
 ``TextRenderer.draw(text, x, y, size, color)``. ``CENTER`` commands use x as a
@@ -40,8 +40,10 @@ MIN_TEXT_SIZE: Final[int] = 3
 ROOM_CARD_DURATION: Final[float] = 2.0
 ROOM_CARD_FADE_SECONDS: Final[float] = 0.45
 HUD_MARGIN: Final[int] = 32
-EXPOSURE_RING_MAX_RADIUS: Final[float] = 0.92
-EXPOSURE_RING_WIDTH: Final[float] = 0.035
+EXPOSURE_RING_RADIUS_PX: Final[float] = 19.0
+EXPOSURE_RING_WIDTH_PX: Final[float] = 1.25
+EXPOSURE_RING_SEGMENTS: Final[int] = 48
+EXPOSURE_RING_SHOW_THRESHOLD: Final[float] = 0.88
 CORE_HEIGHT: Final[float] = 1.58
 CORE_DIAMOND_SIZE: Final[float] = 0.075
 CORE_DIAMOND_OFFSETS: Final[tuple[float, float, float]] = (-0.13, 0.0, 0.13)
@@ -109,14 +111,9 @@ class TextCommand:
 
 @dataclass(frozen=True)
 class ExposureRing:
-    """World-space exposure ring, sized linearly by the shared meter fraction."""
+    """Screen-space exposure arc, sized linearly by the shared meter fraction."""
 
-    center_xz: WorldXZ
-    radius: float
-    max_radius: float
-    line_width: float
     exposure_fraction: float
-    color: Color
 
 
 @dataclass(frozen=True)
@@ -181,16 +178,9 @@ def build_hud_frame(
     width, height = max(1, int(viewport[0])), max(1, int(viewport[1]))
     maximum = float(config.EXPOSURE_MAX)
     fraction = min(1.0, max(0.0, float(exposure) / maximum))
-    ring = ExposureRing(
-        center_xz=(float(player_xz[0]), float(player_xz[1])),
-        radius=EXPOSURE_RING_MAX_RADIUS * fraction,
-        max_radius=EXPOSURE_RING_MAX_RADIUS,
-        line_width=EXPOSURE_RING_WIDTH,
-        exposure_fraction=fraction,
-        color=COLOR_MUTED,
-    )
+    ring = ExposureRing(exposure_fraction=fraction)
     core = BoltCore(
-        center_xz=ring.center_xz,
+        center_xz=(float(player_xz[0]), float(player_xz[1])),
         height=CORE_HEIGHT,
         facet_offsets=CORE_DIAMOND_OFFSETS,
         facet_size=CORE_DIAMOND_SIZE,
@@ -330,9 +320,9 @@ def _selftest() -> None:
     empty = build_hud_frame(0.0, (1.25, -2.5), (1600, 900))
     assert full.exposure_ring is not None and half.exposure_ring is not None
     assert empty.exposure_ring is not None
-    assert full.exposure_ring.radius == EXPOSURE_RING_MAX_RADIUS
-    assert half.exposure_ring.radius == EXPOSURE_RING_MAX_RADIUS * 0.5
-    assert empty.exposure_ring.radius == 0.0
+    assert full.exposure_ring.exposure_fraction == 1.0
+    assert half.exposure_ring.exposure_fraction == 0.5
+    assert empty.exposure_ring.exposure_fraction == 0.0
     assert full.bolt_core is not None and full.bolt_core.ready
     assert empty.bolt_core is not None and empty.bolt_core.ready
     assert len(full.bolt_core.facet_offsets) == 3
@@ -452,7 +442,8 @@ def _selftest() -> None:
         for text in command.text
     )
     print(
-        f"HUD_TEST_OK ring={full.exposure_ring.radius:.2f}->{empty.exposure_ring.radius:.2f} "
+        f"HUD_TEST_OK ring={full.exposure_ring.exposure_fraction:.2f}"
+        f"->{empty.exposure_ring.exposure_fraction:.2f} "
         f"core_facets={len(full.bolt_core.facet_offsets)} safe_card=ok states={len(HudState)}"
     )
 

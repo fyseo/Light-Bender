@@ -497,3 +497,9 @@ full live visual playtest remains open.
   * **Accessibility:** Minimal visual (HUD exposure ring + bolt core diamonds); mute silences all.
   * **Timbres:** No preference — synthesis driven by aesthetic.
   Next: rewrite `tools/gen_audio.py` for 48kHz, room-specific ambiences/music, exposure-coupled synthesis, and reverb modeling.
+- **2026-12-10 (Player readability & exposure arc)** — Moved the thin exposure
+  indicator from the player to a screen-space arc around the cursor, retaining
+  its hidden-at-safe-exposure behavior and remaining-meter meaning. At light
+  boundaries, the character stays visible while only the floor shadow pool is
+  clipped to the dark region. Player light/danger uniforms are synchronized
+  when loading or restarting a room so the intro uses actual spawn lighting.

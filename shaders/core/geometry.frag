@@ -164,12 +164,8 @@ void main() {
     }
 
     // --- Mode 3: Ground-blended shadow phantom + broken mantle -------------
-    // Uses player-local coordinates for smooth, jitter-free erosion.
-    // - Safe in shadow (uPlayerLit < 0.5): no damage fray even after
-    //   spending exposure on bolts/dashes; any mantle tip poking into light
-    //   recedes cleanly (`discard`) to conform to the shadow boundary.
-    // - Taking light damage (uPlayerLit > 0.5): smooth progressive erosion
-    //   from the hem upward with a thin ash edge and a tiny warm trace.
+    // The body stays visible across light boundaries; only active light
+    // damage erodes it progressively from the hem upward.
     if (uMode == 3) {
         vec2 local_xz = vWorldPos.xz - uSensePos;
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
@@ -177,13 +173,6 @@ void main() {
         float n_dissolve = _fbm2(local_xz * 3.2 + vec2(vWorldPos.y * 2.4, -uTime * 0.55));
 
         bool isTakingDamage = (uPlayerLit > 0.5);
-
-        // If main body is safe in shadow, any mantle/hem fragment poking
-        // into a light beam smoothly recedes so the character shape-shifts into
-        // the shadow without producing a false damage color.
-        if (!isTakingDamage && litMask > 0.14) {
-            discard;
-        }
 
         float height_bias = smoothstep(0.0, 0.65, vWorldPos.y);
         float erode_threshold = isTakingDamage

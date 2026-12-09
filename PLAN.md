@@ -464,8 +464,11 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   *2026-12-01: quadratic falloff shipped; 5.0 u chosen after comparing 5.0/5.5
   captures (`captures/sense-r5.*`). 5.5 remains a one-line fallback if 5.0 feels
   too dark in playtest.*
-- **Exposure ring:** D6 status UI around the player, deliberately separate from
-  shadow-sense. The vision circle must never imply "safe".
+- **Exposure ring:** A thin screen-space exposure arc around the cursor, shown
+  below 88% exposure or during a dash fizzle. It displays the remaining shared
+  exposure meter and stays separate from shadow-sense; it must never imply
+  "safe". The body remains visible across light boundaries; only the floor
+  shadow pool conforms to lit edges.
 - **Blocks:** chamfered violet prisms with a top-face orientation mark so 15°
   rotation reads; held/valid-placement feedback. The shadow-preview ghost is
   still required and is on the "never cut" list.
@@ -492,6 +495,11 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 
 ### Decision log
 
+- **2026-12-10:** user chose to move the exposure arc from the player to the
+  cursor and to keep the body visible when crossing lit edges. Preserve
+  light-boundary clipping only on the floor shadow pool; initialize player
+  shader-light state during room load/restart so the intro cannot clip the
+  character based on a default dark state.
 - **2026-12-10:** user rejected the detached movement-wake circles and crescent
   mantle on visual review. Remove both; keep only the player body and its
   attached floor shadow. Leave the void-shot and all gameplay behavior intact.
@@ -983,3 +991,11 @@ entries.
 - **Notes:** `make_shadow_mantle()` and `make_shadow_shard()` were exclusive to these effects and were removed. The smaller `player_cloak_pool` remains attached beneath the body; projectile and dash afterimages are unchanged.
 - **Validation:** `python -m lightbender.engine.mesh` → `MESH_TEST_OK vertices=181 triangles=340 base_radius=0.348`; `python -m lightbender.game.verbs` → `VERBS_TEST_OK`; `python -m unittest discover -s tests -q` → 13 passed; `python main.py --selftest` → `SELFTEST_OK frames=120 ... edge_coverage=1.22%`; `compileall` and `git diff --check` clean.
 - **Next:** User visually reviews the body and movement in Room 1; adjust only if requested. Blocked by nothing.
+
+### Handoff — D0 reticle exposure arc and light-boundary visibility — 2026-12-10
+- **Status:** complete (automated checks pass; live visual confirmation pending)
+- **Result:** Moved the thin exposure indicator to a screen-space arc around the cursor, kept the player's body visible across lit edges while retaining floor-pool clipping, and initialized player-light shader state on room load/restart to prevent intro invisibility.
+- **Files / git:** `src/lightbender/{app.py,game/hud.py}`, `shaders/core/geometry.frag`, `docs/DESIGN_JOURNAL.md`, `PLAN.md`; committed with this entry.
+- **Notes:** The arc tracks remaining shared exposure, stays hidden above 88%, and can appear during dash fizzle. Existing unrelated `tools/gen_audio.py` work was left untouched and excluded.
+- **Validation:** `.venv` HUD self-test → `HUD_TEST_OK`; `python -m unittest discover -s tests -q` → 13 passed; `compileall -q src/lightbender` clean; `main.py --selftest` → `SELFTEST_OK frames=120 ... edge_coverage=1.22%`; targeted `git diff --check` clean.
+- **Next:** User live-review of the cursor arc and light-boundary behavior; blocked by nothing.

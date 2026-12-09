@@ -50,8 +50,10 @@ from lightbender.engine.audio import Audio
 from lightbender.engine.text import TextRenderer
 from lightbender.game.level import load_room
 from lightbender.game.hud import (
-    EXPOSURE_RING_MAX_RADIUS,
-    EXPOSURE_RING_WIDTH,
+    EXPOSURE_RING_RADIUS_PX,
+    EXPOSURE_RING_SEGMENTS,
+    EXPOSURE_RING_SHOW_THRESHOLD,
+    EXPOSURE_RING_WIDTH_PX,
     HudFrame,
     HudState,
     ScreenRect,
@@ -106,42 +108,6 @@ _ROOM_WHISPERS: dict[str, str] = {
     "The Sweep": "MOVE BETWEEN THE BREATHS OF LIGHT.",
     "The Gate": "CARVE THE LAST DOORWAY HOME.",
 }
-
-
-def _make_hud_ring_mesh(segments: int = 64) -> Mesh:
-    vertices: list[tuple[float, ...]] = []
-    indices: list[int] = []
-    # Ultra-thin Monument Valley ring silhouette.
-    inner_radius = 1.0 - (EXPOSURE_RING_WIDTH * 0.65) / EXPOSURE_RING_MAX_RADIUS
-    for index in range(segments):
-        angle = math.tau * index / segments
-        cosine, sine = math.cos(angle), math.sin(angle)
-        vertices.extend(
-            (
-                (cosine, 0.0, sine, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0),
-                (
-                    inner_radius * cosine,
-                    0.0,
-                    inner_radius * sine,
-                    0.0,
-                    1.0,
-                    0.0,
-                    1.0,
-                    1.0,
-                    1.0,
-                    1.0,
-                ),
-            )
-        )
-    for index in range(segments):
-        outer = 2 * index
-        inner = outer + 1
-        next_outer = 2 * ((index + 1) % segments)
-        next_inner = next_outer + 1
-        indices.extend(
-            (outer, next_inner, next_outer, outer, inner, next_inner)
-        )
-    return Mesh(vertices, indices, name="exposure_ring")
 
 
 class App:
@@ -231,6 +197,7 @@ class App:
         self.renderer.enable_lighting(self.room.bounds)
         self._apply_room_backdrop()
         self._sync_lighting(force=True)
+        self._sync_player_shader_state()
         self._build_shared_scene()
         self._build_room_scene()
 
@@ -243,15 +210,6 @@ class App:
 
     def _build_shared_scene(self) -> None:
         """Meshes and instances that survive a room change."""
-        self.hud_ring_mesh = _make_hud_ring_mesh()
-        self.hud_ring_instance = Instance(
-            self.hud_ring_mesh,
-            glm.mat4(1.0),
-            EYE_GREY,
-            emissive=0.75,
-            rim=SHADOW_RIM,
-            id=980.0,
-        )
         self.hud_core_mesh = make_chamfered_box(0.12, 0.08, 0.08, 0.01)
         self.hud_core_instances = [
             Instance(
@@ -865,6 +823,7 @@ class App:
         self.renderer.enable_lighting(self.room.bounds)
         self._apply_room_backdrop()
         self._sync_lighting(force=True)
+        self._sync_player_shader_state()
         self._build_room_scene()
         self.camera.reveal_lift = 0.0
         self.camera.snap_to(self._focus())
@@ -936,6 +895,17 @@ class App:
                 self.world.cones(), self.world.casters(), ambient=0.0
             )
 
+    def _sync_player_shader_state(self, lit: bool | None = None) -> tuple[float, float]:
+        player = self.world.player
+        if lit is None:
+            lit = self.world.is_lit_at(player.pos.x, player.pos.z)
+        fraction = float(player.meter.fraction)
+        danger = 1.0 - fraction
+        self._player_lit = bool(lit)
+        self.renderer.player_lit = 1.0 if lit else 0.0
+        self.renderer.player_danger = danger
+        return fraction, danger
+
     # -- simulation ----------------------------------------------------------
     def _restart(self, keep_state: bool = False) -> None:
         # Rebuild from immutable room data so bleachout and manual restart both
@@ -952,6 +922,7 @@ class App:
         self.renderer.reticle = (0.0, 0.0)
         self.renderer.reticle_blocked = 0.0
         self._sync_lighting(force=True)
+        self._sync_player_shader_state()
         self.camera.reveal_lift = 0.0
         self.camera.snap_to(self._focus())
         if not keep_state:
@@ -1353,12 +1324,8 @@ class App:
         elif player.meter.update(dt, lit=lit):
             self._bleach()
 
-        self._player_lit = bool(lit)
-        fraction = player.meter.fraction
-        danger = 1.0 - fraction
+        fraction, danger = self._sync_player_shader_state(lit)
         fizzle = min(1.0, self._dash_fizzle_flash / 0.28)
-        self.renderer.player_danger = danger
-        self.renderer.player_lit = 1.0 if lit else 0.0
 
         # Update audio exposure fraction for low-pass filter
         self.audio.set_exposure(fraction)
@@ -1581,16 +1548,6 @@ class App:
             *dash_ghosts,
             self.player_cloak_pool,
             self.player_mesh,
-            *(
-                [self.hud_ring_instance]
-                if hud_frame.exposure_ring is not None
-                and hud_frame.exposure_ring.radius > 0.0
-                and (
-                    hud_frame.exposure_ring.exposure_fraction < 0.88
-                    or self._dash_fizzle_flash > 0.0
-                )
-                else []
-            ),
         ]
         # Menus are clean slates: never show the live level behind the title,
         # the chapter menu, or a pause bar opened from either of them.
@@ -1617,7 +1574,7 @@ class App:
             self.debug_lines.draw(self.camera.view(), self.camera.projection(aspect))
 
         self.text.resize(width, height)
-        self._draw_ui_shapes(width, height)
+        self._draw_ui_shapes(width, height, hud_frame)
         self._draw_minimal_ui_text(width, height)
         if self.audio.muted and not self._settings_open:
             self._draw_right_aligned_text("AUDIO MUTED", 108.0, 2, CYAN)
@@ -1701,18 +1658,6 @@ class App:
         return tuple(rects)
 
     def _sync_hud_geometry(self, hud_frame) -> None:
-        ring = hud_frame.exposure_ring
-        if ring is not None:
-            danger = 1.0 - ring.exposure_fraction
-            ring_col = glm.mix(glm.vec3(*EYE_GREY), glm.vec3(*HOT), danger * 0.90)
-            self.hud_ring_instance.model = glm.translate(
-                glm.mat4(1.0), glm.vec3(ring.center_xz[0], 0.026, ring.center_xz[1])
-            ) * glm.scale(glm.mat4(1.0), glm.vec3(ring.radius, 1.0, ring.radius))
-            self.hud_ring_instance.color = tuple(ring_col)
-            # Smoothly fade ring brightness in as exposure drops below 100%.
-            fade = min(1.0, danger / 0.08)
-            self.hud_ring_instance.emissive = (0.45 + 0.85 * danger) * fade
-
         core = hud_frame.bolt_core
         if core is not None:
             color = tuple(core.color if core.ready else core.dim_color)
@@ -1733,10 +1678,40 @@ class App:
                 instance.color = color
                 instance.emissive = 2.0 if core.ready else 0.12
 
-    def _draw_ui_shapes(self, width: int, height: int) -> None:
+    def _draw_ui_shapes(self, width: int, height: int, hud_frame: HudFrame) -> None:
         """Draw pause-bar icons and the settings panel with procedural shapes."""
         ui = self.renderer.ui_shapes
         ui.begin()
+        ring = hud_frame.exposure_ring
+        if self._ui_mode == "playing" and ring is not None:
+            danger = 1.0 - ring.exposure_fraction
+            fizzle = min(1.0, self._dash_fizzle_flash / 0.28)
+            if (
+                ring.exposure_fraction < EXPOSURE_RING_SHOW_THRESHOLD
+                or fizzle > 0.0
+            ):
+                alpha = max(min(0.85, danger * 3.0), fizzle * 0.6)
+                color = tuple(
+                    glm.mix(
+                        glm.vec3(*EYE_GREY),
+                        glm.vec3(*HOT),
+                        min(1.0, danger * 0.90),
+                    )
+                )
+                start = -math.pi * 0.5
+                end = start + math.tau * ring.exposure_fraction
+                x, y = self.renderer.reticle
+                ui.ring(
+                    x,
+                    y,
+                    EXPOSURE_RING_RADIUS_PX,
+                    EXPOSURE_RING_WIDTH_PX,
+                    color,
+                    alpha,
+                    segments=EXPOSURE_RING_SEGMENTS,
+                    start=start,
+                    end=end,
+                )
         if self._ui_mode == "paused" or self.state.state is GameState.PAUSED:
             self._draw_pause_bar_shapes(ui, width, height)
         ui.draw(width, height)
