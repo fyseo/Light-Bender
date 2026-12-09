@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-10 (removed player mantle arc and movement-wake circles)
+> **Last updated:** 2026-12-10 (menu cursor shows in every UI mode)
 
 ---
 
@@ -1024,3 +1024,11 @@ entries.
 - **Notes:** The grounding mask uses the pool mesh's existing radial AO so it follows the player; no new mesh, circle, or light/exposure rule was added. The concurrent Lockworks design commit landed as `f9fdf41`; its in-progress `level.py` and audio changes were left untouched.
 - **Validation:** Hidden OpenGL context → `GEOMETRY_SHADER_OK`; `compileall -q src/lightbender` clean; `python -m unittest discover -s tests -q` → 12 passed, 1 failed because the concurrent `Room` schema change requires `signals` and `gates` in the validator. Main app selftest not run against that incomplete schema change.
 - **Next:** User visual review of the player at a light boundary, then tune the core intensity/extent if needed; blocked by nothing.
+
+### Handoff — D6/D0 menu cursor visibility — 2026-12-10
+- **Status:** complete (post-composite readback verified; live click-through pending)
+- **Result:** The geometric reticle is now the single cursor in every UI mode. The OS pointer stays hidden everywhere; title, level intro, pause bar, settings, chapters and victory draw the same ring+dot as a topmost UI-overlay layer (so the 0.97-alpha settings panel cannot cover it), and it grows on pause-bar/settings/quit/chapter hover.
+- **Files / git:** `src/lightbender/app.py` (OS-cursor hide, reticle resets, hover states, overlay cursor in `_draw_ui_shapes`), `PLAN.md`. The code landed in `198083d` because the concurrent D4 commit staged the shared `app.py`; this handoff is committed separately to record it.
+- **Notes:** The composite shader still owns the in-play reticle; the overlay owns non-playing modes. Keep the two in sync (radius `6.5`, hover `+3.0`, width `~1.9`). `renderer.reticle_interact` is the shared hover state. `want_cursor_hidden = True` is intentional: the reticle is the only pointer. Expect shared-file hunks to be absorbed by whichever session commits `app.py` first; check `git grep` before assuming a change is missing.
+- **Validation:** `LIGHTBENDER_WINDOWED=1` post-composite `glReadPixels` at 1600x900 -> cursor patch `max_lum=183`, 73-88 bright px in title / paused / paused+settings; `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2611 edge_coverage=1.22% lit=54.1% black=45.9% ms_per_frame=10.58`; `python -m unittest discover -s tests -q` -> 13 passed; `compileall -q src/lightbender` clean.
+- **Next:** Live click-through of title -> intro -> pause -> settings -> chapters and the victory card to confirm cursor feel; blocked by nothing.
