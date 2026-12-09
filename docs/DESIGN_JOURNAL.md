@@ -189,18 +189,23 @@ the low walls so each room feels suspended in the same world.
 
 ## 6. Character feel **[locked direction, detail open]**
 
-- Abstract **hooded shadow-body**, not a humanoid. No legs: a cloak tapering to a
-  ragged hem that dissolves into the floor.
-- A forward hood (+Z at facing 0) so facing reads at a glance.
-- Two faint eyes under the hood. **Colour is light grey** per the user's review;
-  the shipped cyan is wrong and must change in the next visual pass.
-- **Low and one with the shadow (locked 2026-12-08):** crouched silhouette below
-  the 1.2 u wall height (~1.02 u crown), deep obsidian cloth (`#10141C`, zero
-  cloth emissive) that genuinely merges into dark areas, plus a floor-hugging
-  **shadow cloak pool** around the base that breathes in idle and stretches
-  behind movement/dash.
-- No floating cyan blocks/crown above the hood; the **light-grey→hot exposure
-  shift lives on the eyes** (and subtle floor exposure ring), never the cloth.
+- A faceless **shadow phantom**, not a humanoid. No eyes or legs; use a clear
+  forward cowl (+Z at facing 0) and a grounded, tapering body rather than a
+  fabric robe.
+- **2026-12-09 art direction:** replace the layered cape with a rigid, broken
+  obsidian crescent behind the hood. Keep the avatar modest in scale, slightly
+  larger than the previous pass, with a readable ash-silver edge and a
+  floor-hugging shadow aura.
+- The shadow stays deep ink (`#05070B`); the crescent is a dark architectural
+  form, not a bright halo. No floating shards or cyan player glow.
+- Exposure damage should fray/erase the shadow from the hem upward. Keep only a
+  very small warm trace while the player is actually taking damage; no broad
+  orange fire, flicker, or embers.
+- The shot is a faceted **void shard** with a restrained muted-violet/ash rim
+  and short dark afterimages, not a bright cyan projectile. Its gameplay effect
+  and timing remain unchanged.
+- No floating cyan blocks or crown above the hood; the exposure response stays
+  on the shadow fray and subtle ring, not on facial features or bright cloth.
 - Base footprint ≤ the 0.35 u collision radius.
 - The player never casts a shadow (RULES C.27). Self-cover would break the
   lightmap truth.
@@ -210,8 +215,8 @@ the low walls so each room feels suspended in the same world.
 - Still open: shoulder flare, hood proportions, chest core, cloak sway/bob, dash
   trail.
 
-The feel target: a small, quiet, slightly wrong thing moving through a place that
-is afraid of the light. Animation is secondary to silhouette and eye read.
+The feel target: a quiet, slightly wrong thing moving through a place that is
+afraid of the light. The silhouette and void-shot read come before animation.
 
 ---
 
@@ -294,7 +299,8 @@ These came out of reading the engine and building the probe. They are the
 
 **Palette:** deep blue-grey stone (#0B0E16 floor, #1B2430 grid), black water, amber
 (0.95, 0.65, 0.25) is the only warmth — lamps, exit pulse, ruin rim highlights.
-Player core/eyes stay light grey (per character feel). The selected treatment is
+The player remains deep obsidian with a restrained ash edge; there are no eyes or
+cyan glow. The selected treatment is
 **suspended mist layers + mirror-black water** with a restrained amber catch at
 the basin edge and a cool rim on distant fragments. Mist drift and water ripple
 are subtle, procedural, and backdrop-only (never feed `is_lit()` or exposure).

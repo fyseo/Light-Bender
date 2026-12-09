@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-08 (world-anchored backdrop fog fix, wall-fade/edge fix, light-grey eyes, doc sync)
+> **Last updated:** 2026-12-09 (player crescent/void-shot redesign and shadow-fray damage)
 
 ---
 
@@ -442,26 +442,22 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   until every core detail feels right—the player silhouette & cloak feel, fog &
   map-edge blending, controls (bolt, dash, grab), and basic UI—before designing
   or tuning further levels.
-- **Player (locked 12-point design 2026-12-08 — Monument Valley / Journey Robed Shadow):**
-  Minimalist, sharp 8-sided conical robed figure (~0.84 u tall, clearly below
-  the 1.2 u walls) with **no eyes**: focal point is a **5-segment detached
-  physics-simulated flowing scarf** whose tip glows delicate **pale ash-silver**
-  (`#D4DCE6`), paired with **8 drifting low shadow shards** and **real-time
-  shader-animated curling shadow tendrils** (`mode = 2`, ID 904) on the floor.
-  Dedicated **ink & burn shader** (`mode = 3`): core stays pure matte black ink
-  (`#05070B`) even in bright light (never shading like a grey rock), while
-  edges, hem, and scarf sear hot amber-white with flickering burn noise and
-  rising embers when exposed. Crest leans toward mouse aim while scarf/shards
-  trail movement with brief floor wake ripples; settles lower into the floor
-  after 0.45 s idle in shadow; collapses into a razor-thin flat shadow streak
-  during dash. Ultra-minimal UI: exposure ring stays hidden above 88% exposure
-  and fades in subtly alongside the burn effect below 88%. Base footprint
-  <= 0.35 u; never casts a shadow (C.27).
-  *First pass built 2026-12-01: `engine/mesh.py::make_shadow_body()`, 576 verts /
-  192 tris, base radius 0.296 u, eye anchors at `SHADOW_BODY_EYE_OFFSETS`. Two
-  small emissive eye instances carry the cyan→hot shift; the cloth stays `CLOTH`.*
-- **Palette roles:** cyan = player/core; violet = movable blocks; amber = lamps;
-  slate = architecture; cyan-white = exit. Enforce these roles in new content.
+- **Player (locked 2026-12-09 — faceless phantom / broken crescent):** A modestly
+  larger, grounded shadow phantom with a clearer forward cowl, no eyes or legs,
+  and a rigid broken obsidian crescent behind it instead of a fabric cape.
+  Keep the body deep ink (`#05070B`), with a restrained ash-silver silhouette
+  edge and the existing floor-hugging shadow aura. No floating shards or cyan
+  glow. Damage should fray/erase the shadow from the hem upward, with only a
+  tiny warm trace while the player is actually taking light damage—no broad
+  orange fire, flicker, or embers. Base footprint <= 0.35 u; never casts a
+  shadow (C.27).
+- **Bolt (locked 2026-12-09):** A faceted dark void shard with a thin muted
+  violet/ash rim and two short dark afterimages; remove the bright cyan core and
+  trail glow. Preserve bolt speed, cost, targeting, collision, lamp shatter and
+  impact behavior.
+- **Palette roles:** obsidian/ash = player; violet = movable blocks; amber =
+  lamps; slate = architecture; cyan-white = exit. Enforce these roles in new
+  content.
 - **Shadow-sense:** cosmetic proximity lift on non-floor geometry only; never
   feeds `is_lit()`. Soft quadratic falloff, radius tuned in the 5.0–5.5 u range,
   low strength. `F3` toggles it.
@@ -473,13 +469,14 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 - **Blocks:** chamfered violet prisms with a top-face orientation mark so 15°
   rotation reads; held/valid-placement feedback. The shadow-preview ghost is
   still required and is on the "never cut" list.
-- **Bolt:** small cyan projectile with a short trail/glow and an impact flash.
+- **Bolt:** dark void shard with restrained edge contrast; gameplay remains
+  unchanged.
 - **Exit:** cyan goal marker that reads as "the way out" (frame/arch or pulse).
 
 ### Open / not scheduled
 
-- Final hood/cloak silhouette (shoulder flare, hood proportions); chest core;
-  cloak sway, bob, and dash trail.
+- Final hood/crescent proportions and motion; live visual signoff for the new
+  shadow-fray damage and dark void-shot.
 - Lamp shatter collapse + flicker visuals (the gameplay timer already exists).
 - **D6 first pass now in code:** room-entry name card at lower-right, fading over
   2s; the ending screen persists at sequence completion. Current copy is
@@ -495,6 +492,10 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 
 ### Decision log
 
+- **2026-12-09:** user chose a faceless phantom with an angular/arc-like
+  obsidian mantle (not a fabric cape), a dark void-shard projectile, and
+  shadow-fray damage with only a tiny warm trace. No eyes; preserve gameplay
+  behavior and keep the player slightly larger while remaining grounded.
 - **2026-12-01:** user approved the abstract hooded shadow-body direction;
   reference is mood only. Eyes: two faint cyan points (first option, tweak
   later). Exposure ring and shadow-sense stay separate. Sense falloff: softer
@@ -963,3 +964,11 @@ entries.
   - `main.py` and capture tools force `LIGHTBENDER_WINDOWED=1` via env before creating `App()` so headless runs never steal the desktop.
 - **Validation:** `compileall` clean; 13 unit tests pass (incl. 4 new `test_settings.py`); `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2613 edge_coverage=1.22% lit=54.1% black=45.9% ms_per_frame=12.57 size=1600x900`; `tools/validate_level.py levels/room01.json levels/room02.json` -> both PASS; `tools/verify_fog_world_anchor.py` -> `WORLD_ANCHORED shift_x=-38.06 shift_y=-27.03 confidence=0.979`; headless settings UI flow test (`tools/check_settings_ui.py`) -> all 20 CHECKs PASS; `git diff --check` clean.
 - **Next:** Live-test the title -> click -> crane -> chapter card -> play -> pause bar (icons + hover labels) -> settings modal (volume, mute, display mode, resolution, refresh, VSync) -> quit confirmation loop on the user's GPU; then continue Gate 4 (Room 5 solution, five-room live run). Blocked by nothing.
+
+### Handoff — D0 player crescent and void-shot redesign — 2026-12-09
+- **Status:** complete (headless renderer and captures verified; live human feel check pending)
+- **Result:** Replaced the fabric cape with a faceted open crescent mantle behind a faceless hooded phantom, made the upright body slightly larger while keeping its base footprint within 0.35 u and the mantle below the 1.2 u wall, replaced the cyan bolt/cylinder trail with a dark void shard and two dim afterimages, and changed the broad orange burn into controlled shadow fray with only a tiny warm trace during real light damage.
+- **Files / git:** `src/lightbender/{app.py,engine/mesh.py}`, `shaders/core/geometry.frag`, `docs/DESIGN_JOURNAL.md`, `PLAN.md`; committed with this entry.
+- **Notes:** User chose the faceless phantom/arc mantle, dark void shard, and shadow-fray direction. No eyes, cloth cape, cyan projectile core, or changes to bolt speed/cost/targeting/collision/lamp-shatter behavior. The dark shot retains a thin muted-violet/ash edge for readability.
+- **Validation:** `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m lightbender.engine.mesh` → `MESH_TEST_OK vertices=181 triangles=340 base_radius=0.348 mantle_triangles=392`; `.venv\Scripts\python.exe -m unittest discover -s tests -v` → 13 passed; `.venv\Scripts\python.exe main.py --selftest` → `SELFTEST_OK frames=120 ... edge_coverage=1.22%`; `VERBS_TEST_OK aim=ok grab=ok rotate=24 bolt=ok dash=4.50`; compileall and `git diff --check` clean; gameplay-distance and close-up captures reviewed.
+- **Next:** User live-review of the avatar and projectile in Room 1, then make any final art-only adjustment; blocked by human feel/signoff.

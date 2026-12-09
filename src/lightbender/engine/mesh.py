@@ -294,36 +294,33 @@ def make_pillar(radius: float, height: float, sides: int = 8, color=(1.0, 1.0, 1
     return Mesh(verts, idx, name=f"prism_{sides}")
 
 
-# Kept for import compatibility; the robed shadow figure uses a glowing scarf
-# hem instead of eyes.
+# Kept for import compatibility with the earlier hooded-body prototype.
 SHADOW_BODY_EYE_OFFSETS: tuple[
     tuple[float, float, float], tuple[float, float, float]
 ] = ()
 
 
 def make_shadow_body() -> Mesh:
-    """Build a smooth-normal, draped minimalist robed shadow figure (~0.78 u).
+    """Build a faceless shadow phantom with a distinct hood and mantle (~0.72 u).
 
-    A sleek, rounded hooded silhouette (not a sharp cone) with a flared lower
-    mantle hem that melts into the floor tendrils (`y = 0`), a gentle inward
-    waist/shoulder curve, and a softly rounded forward-leaning cowl (+Z).
-    Uses smooth shared vertex normals so Fresnel rim lighting flows organically.
-    Base vertices remain inside the 0.35 u collision radius.
+    The torso narrows at the neck before flaring into a forward-canted cowl,
+    giving the small silhouette a readable hood without adding eyes or limbs.
+    Smooth shared normals keep the form organic; the grounded hem stays within
+    the 0.35 u collision radius.
     """
     sides = 20
-    # Smooth S-curve profile: wide floor-kissing drape -> slim waist ->
-    # soft shoulder -> rounded hooded crown (no sharp cone spike).
+    # Grounded hem -> broad shoulders -> narrow neck -> flared hood/cowl.
     profile = (
         # (y, rx, rz_front, rz_back, z_center, ao)
-        # Broader, lower grounded silhouette (~0.62 u tall) so it rises
-        # organically out of the dark floor instead of looking like a thin peg.
-        (0.004, 0.320, 0.305, 0.325, -0.008, 0.12),  # wide floor-kissing hem
-        (0.085, 0.295, 0.280, 0.310, -0.010, 0.30),  # broad lower mantle
-        (0.200, 0.245, 0.235, 0.265, -0.004, 0.52),  # draped mid-cloak
-        (0.335, 0.205, 0.200, 0.220,  0.008, 0.72),  # broad hunched shoulders
-        (0.455, 0.158, 0.165, 0.168,  0.022, 0.86),  # low hood base
-        (0.550, 0.112, 0.125, 0.118,  0.028, 0.94),  # hood brow
-        (0.605, 0.058, 0.066, 0.064,  0.018, 0.98),  # rounded low crown
+        (0.004, 0.318, 0.302, 0.325, -0.008, 0.12),  # floor-kissing hem
+        (0.085, 0.292, 0.278, 0.307, -0.010, 0.30),  # broad lower mantle
+        (0.200, 0.240, 0.232, 0.260, -0.004, 0.52),  # tapered torso
+        (0.325, 0.208, 0.202, 0.222,  0.008, 0.70),  # shoulders
+        (0.405, 0.142, 0.145, 0.140,  0.018, 0.82),  # narrow neck
+        (0.465, 0.160, 0.174, 0.140,  0.038, 0.88),  # forward cowl flare
+        (0.540, 0.132, 0.148, 0.118,  0.050, 0.94),  # hood
+        (0.635, 0.082, 0.098, 0.080,  0.045, 0.98),  # crown
+        (0.690, 0.038, 0.045, 0.038,  0.030, 1.00),
     )
 
     # Build grid of positions first so we can compute smooth per-vertex normals.
@@ -335,12 +332,12 @@ def make_shadow_body() -> Mesh:
             sx = np.sin(angle)
             cz = np.cos(angle)
             rz = rz_f if cz >= 0.0 else rz_b
-            # Gentle organic drape wave at the hem
-            wave = 1.0 + (0.04 * np.sin(angle * 3.0) if y < 0.15 else 0.0)
+            # A restrained three-fold hem breaks the bell-like footprint.
+            wave = 1.0 + (0.06 * np.sin(angle * 3.0) if y < 0.15 else 0.0)
             ring.append(np.array([rx * sx * wave, y, zc + rz * cz * wave], dtype=np.float64))
         rings.append(ring)
 
-    crown = np.array([0.0, 0.625, 0.014], dtype=np.float64)
+    crown = np.array([0.0, 0.72, 0.035], dtype=np.float64)
 
     # Assemble indexed positions & accumulate smooth outward normals.
     positions: list[np.ndarray] = []
@@ -404,45 +401,70 @@ def make_shadow_body() -> Mesh:
     return Mesh(vertices, indices, name="shadow_body")
 
 
-def make_scarf_segment() -> Mesh:
-    """Build one weathered, notched/cut old-cape drape strip along -Z.
+def make_shadow_mantle() -> Mesh:
+    """Build a broken, faceted crescent mantle around the shadow phantom.
 
-    Wider and thinner than a scarf, with a subtle V-cut/tattered trailing edge
-    so three layered strips form a cohesive old cape draped from the shoulders.
+    The rigid open arch sits behind the hood rather than wrapping around it, so
+    it reads as a dark crescent instead of a cloth cape or a head halo.
     """
-    hw_f = 0.135
-    hw_b = 0.165
-    ht = 0.008
     verts: list[tuple[float, ...]] = []
     idx: list[int] = []
 
-    def add_tri(a, b, c, n) -> None:
-        va, vb, vc = (np.asarray(pt, dtype=np.float64) for pt in (a, b, c))
-        pts = [a, b, c]
-        if float(np.dot(np.cross(vb - va, vc - va), n)) < 0.0:
-            pts = [a, c, b]
+    def add_tri(a: np.ndarray, b: np.ndarray, c: np.ndarray, ao: float = 0.85) -> None:
+        va, vb, vc = (
+            np.asarray(point, dtype=np.float64) for point in (a, b, c)
+        )
+        normal = _normalise(np.cross(vb - va, vc - va))
         base = len(verts)
-        for pt in pts:
-            verts.append((pt[0], pt[1], pt[2], n[0], n[1], n[2], 1.0, 1.0, 1.0, 0.85))
+        for pt in (va, vb, vc):
+            verts.append(
+                (
+                    float(pt[0]), float(pt[1]), float(pt[2]),
+                    float(normal[0]), float(normal[1]), float(normal[2]),
+                    1.0, 1.0, 1.0, ao,
+                )
+            )
         idx.extend((base, base + 1, base + 2))
 
-    # Front edge at z=+0.14; trailing notched/cut hem at z=-0.18 (with V-cut at z=-0.10)
-    fl = (-hw_f, ht, 0.14)
-    fr = (hw_f, ht, 0.14)
-    bl = (-hw_b, -ht, -0.18)
-    br = (hw_b, -ht, -0.18)
-    notch = (0.015, 0.0, -0.095)  # asymmetric tear/cut in the cape hem
-    # Top draped surface
-    n_up = (0.0, 0.96, -0.28)
-    add_tri(fl, fr, notch, n_up)
-    add_tri(fl, notch, bl, n_up)
-    add_tri(fr, br, notch, n_up)
-    # Underside so glancing angles stay solid
-    n_dn = (0.0, -0.96, 0.28)
-    add_tri(fl, notch, fr, n_dn)
-    add_tri(fl, bl, notch, n_dn)
-    add_tri(fr, notch, br, n_dn)
-    return Mesh(verts, idx, name="cape_panel")
+    def add_quad(a, b, c, d, ao: float = 0.85) -> None:
+        add_tri(a, b, c, ao)
+        add_tri(a, c, d, ao)
+        add_tri(c, b, a, ao)
+        add_tri(d, c, a, ao)
+
+    segments = 24
+    start, end = 0.08 * np.pi, 0.92 * np.pi
+    inner_rx, inner_ry = 0.50, 0.58
+    outer_rx, outer_ry = 0.58, 0.68
+    base_y, center_z, thickness = 0.28, -0.66, 0.025
+
+    def point(theta: float, rx: float, ry: float, side: float) -> np.ndarray:
+        return np.array(
+            [
+                rx * float(np.cos(theta)),
+                base_y + ry * float(np.sin(theta)),
+                center_z + side * thickness,
+            ],
+            dtype=np.float64,
+        )
+
+    for segment in range(segments):
+        t0 = start + (end - start) * segment / segments
+        t1 = start + (end - start) * (segment + 1) / segments
+        of0, of1 = point(t0, outer_rx, outer_ry, 1.0), point(t1, outer_rx, outer_ry, 1.0)
+        inf0, inf1 = point(t0, inner_rx, inner_ry, 1.0), point(t1, inner_rx, inner_ry, 1.0)
+        ob0, ob1 = point(t0, outer_rx, outer_ry, -1.0), point(t1, outer_rx, outer_ry, -1.0)
+        inb0, inb1 = point(t0, inner_rx, inner_ry, -1.0), point(t1, inner_rx, inner_ry, -1.0)
+        add_quad(of0, of1, inf1, inf0)
+        add_quad(inb0, inb1, ob1, ob0)
+        add_quad(of0, of1, ob1, ob0)
+        add_quad(inf0, inf1, inb1, inb0)
+        if segment == 0:
+            add_quad(of0, inf0, inb0, ob0)
+        if segment == segments - 1:
+            add_quad(inf1, of1, ob1, inb1)
+
+    return Mesh(verts, idx, name="shadow_mantle")
 
 
 def make_shadow_shard() -> Mesh:
@@ -711,6 +733,7 @@ def _run_mesh_self_test() -> None:
     }
     with patch.multiple(GL, **gl_stubs):
         mesh = make_shadow_body()
+        mantle = make_shadow_mantle()
 
     vertices = mesh.vertex_data
     assert vertices.shape[0] > 0
@@ -723,9 +746,14 @@ def _run_mesh_self_test() -> None:
     assert len(base) > 0
     base_radius = float(np.sqrt(base[:, 0] ** 2 + base[:, 2] ** 2).max())
     assert base_radius <= 0.35
+    assert float(vertices[:, 1].max()) <= 0.75
+    mantle_vertices = mantle.vertex_data
+    assert np.isfinite(mantle_vertices).all()
+    assert float(mantle_vertices[:, 1].max()) <= 1.05
+    assert int(mantle.index_data.max()) < len(mantle_vertices)
     print(
         f"MESH_TEST_OK vertices={len(vertices)} triangles={mesh.index_count // 3} "
-        f"base_radius={base_radius:.3f}"
+        f"base_radius={base_radius:.3f} mantle_triangles={mantle.index_count // 3}"
     )
 
 
