@@ -38,8 +38,6 @@ from lightbender.engine.mesh import (
     make_pillar,
     make_shadow_body,
     make_shadow_cloak_pool,
-    make_shadow_mantle,
-    make_shadow_shard,
 )
 from lightbender.engine.window import (
     apply_display_settings,
@@ -206,9 +204,6 @@ class App:
         self._idle_time = 0.0
         self._aim_facing = 0.0
         self._player_lit = False
-        # Brief fading floor-wake ripples behind movement: (x, z, yaw, life)
-        self._move_wake: list[tuple[float, float, float, float]] = []
-        self._wake_accum = 0.0
         # Monument Valley minimal UI flow state:
         # "title" -> "level_intro" -> "playing" <-> "paused" / "levels" / "victory"
         self._ui_mode: str = "title"
@@ -288,17 +283,6 @@ class App:
             id=904.0,
             mode=2,
         )
-        self.player_mantle = Instance(
-            make_shadow_mantle(),
-            glm.mat4(1.0),
-            CLOTH,
-            emissive=0.55,
-            rim=ASH_SILVER,
-            id=905.0,
-            mode=3,
-        )
-        # Flat floor-hugging wake ripple mesh (no floating mid-air shards).
-        self._shard_mesh = make_shadow_shard()
         self.bolt_mesh = make_bolt_mesh()
         # Every lamp shares one pole and one orb; only the transforms differ.
         self.lamp_pole_mesh = make_pillar(0.07, 2.2, 6)
@@ -872,7 +856,6 @@ class App:
         self._bolt_flash = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
-        self._move_wake.clear()
         self._idle_time = 0.0
         self.room_card_time_left = config.ROOM_CARD_SECONDS
         self.renderer.screen_warn = 0.0
@@ -962,7 +945,6 @@ class App:
         self._grabbing = False
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
-        self._move_wake.clear()
         self._idle_time = 0.0
         self.room_card_time_left = 0.0
         self.renderer.screen_warn = 0.0
@@ -993,12 +975,6 @@ class App:
                 (tx, tz, tf, tlife - dt)
                 for tx, tz, tf, tlife in self._dash_trail
                 if tlife - dt > 0.0
-            ]
-        if self._move_wake:
-            self._move_wake = [
-                (wx, wz, wyaw, wlife - dt)
-                for wx, wz, wyaw, wlife in self._move_wake
-                if wlife - dt > 0.0
             ]
         if self.state.state is not GameState.VICTORY:
             self.room_card_time_left = max(0.0, self.room_card_time_left - dt)
@@ -1387,7 +1363,7 @@ class App:
         # Update audio exposure fraction for low-pass filter
         self.audio.set_exposure(fraction)
 
-        # The hood follows aim while the broken mantle trails movement.
+        # The hood follows the player's aim direction.
         if aim is not None and math.hypot(aim[0] - player.pos.x, aim[1] - player.pos.z) > 0.2:
             self._aim_facing = math.atan2(aim[0] - player.pos.x, aim[1] - player.pos.z)
         else:
@@ -1399,19 +1375,6 @@ class App:
             self._idle_time = min(2.0, self._idle_time + dt)
         else:
             self._idle_time = max(0.0, self._idle_time - dt * 4.5)
-
-        # Subtle movement wake wisps trailing behind glide.
-        if spd > 1.8 and player.dash_left <= 0.0:
-            self._wake_accum += dt * spd
-            if self._wake_accum >= 1.55:
-                self._wake_accum = 0.0
-                self._move_wake.append(
-                    (float(player.pos.x), float(player.pos.z), float(player.facing), 0.22)
-                )
-                if len(self._move_wake) > 4:
-                    self._move_wake = self._move_wake[-4:]
-        else:
-            self._wake_accum = 0.0
 
         screen_warn = max(0.0, 1.0 - fraction / 0.55)
         self.renderer.screen_warn = max(0.0, screen_warn * 0.5)
@@ -1500,20 +1463,6 @@ class App:
             * glm.scale(glm.mat4(1.0), glm.vec3(width_x, squash_y, stretch_z))
         )
         self.player_mesh.model = player_xform
-
-        mantle_yaw = (
-            body_yaw
-            + math.radians(config.CAMERA_YAW_DEG)
-            + math.sin(self.time * 1.25) * (0.025 + 0.08 * move_ratio)
-        )
-        mantle_lag = -0.10 * move_ratio - (0.18 if dashing else 0.0)
-        mantle_y_scale = 0.24 if dashing else 1.12 * (1.0 - 0.18 * sink)
-        self.player_mantle.model = (
-            glm.translate(glm.mat4(1.0), glm.vec3(player.pos.x, bob_y * 0.5, player.pos.z))
-            * glm.rotate(mantle_yaw, glm.vec3(0.0, 1.0, 0.0))
-            * glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, mantle_lag))
-            * glm.scale(glm.mat4(1.0), glm.vec3(1.0, mantle_y_scale, 1.0 + 0.16 * move_ratio))
-        )
 
         # Tight, restrained floor shadow hugging the base.
         cloak_pulse = 1.0 + 0.04 * math.sin(self.time * 1.8)
@@ -1621,24 +1570,6 @@ class App:
                 )
             )
 
-        wake_instances: list[Instance] = []
-        for idx, (wx, wz, wyaw, wlife) in enumerate(self._move_wake):
-            t = max(0.0, min(1.0, wlife / 0.22))
-            grow = 0.45 + 0.30 * (1.0 - t)
-            wake_instances.append(
-                Instance(
-                    self._shard_mesh,
-                    glm.translate(glm.mat4(1.0), glm.vec3(wx, 0.0, wz))
-                    * glm.rotate(wyaw, glm.vec3(0.0, 1.0, 0.0))
-                    * glm.scale(glm.mat4(1.0), glm.vec3(grow, 1.0, grow * 1.15)),
-                    CLOTH,
-                    emissive=0.35 * t,
-                    rim=ASH_SILVER,
-                    id=935.0 + idx,
-                    mode=2,
-                )
-            )
-
         instances = [
             self.floor,
             *self.wall_instances,
@@ -1647,10 +1578,8 @@ class App:
             *self.lamp_orbs,
             self.exit_disc,
             *bolt_instances,
-            *wake_instances,
             *dash_ghosts,
             self.player_cloak_pool,
-            self.player_mantle,
             self.player_mesh,
             *(
                 [self.hud_ring_instance]

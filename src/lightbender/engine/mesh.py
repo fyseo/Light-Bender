@@ -401,77 +401,6 @@ def make_shadow_body() -> Mesh:
     return Mesh(vertices, indices, name="shadow_body")
 
 
-def make_shadow_mantle() -> Mesh:
-    """Build a broken, faceted crescent mantle around the shadow phantom.
-
-    The rigid open arch sits behind the hood rather than wrapping around it, so
-    it reads as a dark crescent instead of a cloth cape or a head halo.
-    """
-    verts: list[tuple[float, ...]] = []
-    idx: list[int] = []
-
-    def add_tri(a: np.ndarray, b: np.ndarray, c: np.ndarray, ao: float = 0.85) -> None:
-        va, vb, vc = (
-            np.asarray(point, dtype=np.float64) for point in (a, b, c)
-        )
-        normal = _normalise(np.cross(vb - va, vc - va))
-        base = len(verts)
-        for pt in (va, vb, vc):
-            verts.append(
-                (
-                    float(pt[0]), float(pt[1]), float(pt[2]),
-                    float(normal[0]), float(normal[1]), float(normal[2]),
-                    1.0, 1.0, 1.0, ao,
-                )
-            )
-        idx.extend((base, base + 1, base + 2))
-
-    def add_quad(a, b, c, d, ao: float = 0.85) -> None:
-        add_tri(a, b, c, ao)
-        add_tri(a, c, d, ao)
-        add_tri(c, b, a, ao)
-        add_tri(d, c, a, ao)
-
-    segments = 24
-    start, end = 0.08 * np.pi, 0.92 * np.pi
-    inner_rx, inner_ry = 0.50, 0.58
-    outer_rx, outer_ry = 0.58, 0.68
-    base_y, center_z, thickness = 0.28, -0.66, 0.025
-
-    def point(theta: float, rx: float, ry: float, side: float) -> np.ndarray:
-        return np.array(
-            [
-                rx * float(np.cos(theta)),
-                base_y + ry * float(np.sin(theta)),
-                center_z + side * thickness,
-            ],
-            dtype=np.float64,
-        )
-
-    for segment in range(segments):
-        t0 = start + (end - start) * segment / segments
-        t1 = start + (end - start) * (segment + 1) / segments
-        of0, of1 = point(t0, outer_rx, outer_ry, 1.0), point(t1, outer_rx, outer_ry, 1.0)
-        inf0, inf1 = point(t0, inner_rx, inner_ry, 1.0), point(t1, inner_rx, inner_ry, 1.0)
-        ob0, ob1 = point(t0, outer_rx, outer_ry, -1.0), point(t1, outer_rx, outer_ry, -1.0)
-        inb0, inb1 = point(t0, inner_rx, inner_ry, -1.0), point(t1, inner_rx, inner_ry, -1.0)
-        add_quad(of0, of1, inf1, inf0)
-        add_quad(inb0, inb1, ob1, ob0)
-        add_quad(of0, of1, ob1, ob0)
-        add_quad(inf0, inf1, inb1, inb0)
-        if segment == 0:
-            add_quad(of0, inf0, inb0, ob0)
-        if segment == segments - 1:
-            add_quad(inf1, of1, ob1, inb1)
-
-    return Mesh(verts, idx, name="shadow_mantle")
-
-
-def make_shadow_shard() -> Mesh:
-    """Flat upward-facing floor wake ripple disc (`mode = 2`) for glide trails."""
-    return make_shadow_cloak_pool(sides=20, radius_scale=0.52, name="shadow_wake")
-
-
 def make_shadow_cloak_pool(
     sides: int = 28, radius_scale: float = 1.0, name: str = "shadow_cloak_pool"
 ) -> Mesh:
@@ -733,7 +662,6 @@ def _run_mesh_self_test() -> None:
     }
     with patch.multiple(GL, **gl_stubs):
         mesh = make_shadow_body()
-        mantle = make_shadow_mantle()
 
     vertices = mesh.vertex_data
     assert vertices.shape[0] > 0
@@ -747,13 +675,9 @@ def _run_mesh_self_test() -> None:
     base_radius = float(np.sqrt(base[:, 0] ** 2 + base[:, 2] ** 2).max())
     assert base_radius <= 0.35
     assert float(vertices[:, 1].max()) <= 0.75
-    mantle_vertices = mantle.vertex_data
-    assert np.isfinite(mantle_vertices).all()
-    assert float(mantle_vertices[:, 1].max()) <= 1.05
-    assert int(mantle.index_data.max()) < len(mantle_vertices)
     print(
-        f"MESH_TEST_OK vertices={len(vertices)} triangles={mesh.index_count // 3} "
-        f"base_radius={base_radius:.3f} mantle_triangles={mantle.index_count // 3}"
+        f"MESH_TEST_OK vertices={len(vertices)} "
+        f"triangles={mesh.index_count // 3} base_radius={base_radius:.3f}"
     )
 
 

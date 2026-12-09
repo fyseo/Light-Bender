@@ -192,18 +192,20 @@ the low walls so each room feels suspended in the same world.
 - A faceless **shadow phantom**, not a humanoid. No eyes or legs; use a clear
   forward cowl (+Z at facing 0) and a grounded, tapering body rather than a
   fabric robe.
-- **2026-12-09 art direction:** replace the layered cape with a rigid, broken
-  obsidian crescent behind the hood. Keep the avatar modest in scale, slightly
-  larger than the previous pass, with a readable ash-silver edge and a
-  floor-hugging shadow aura.
-- The shadow stays deep ink (`#05070B`); the crescent is a dark architectural
-  form, not a bright halo. No floating shards or cyan player glow.
+- **2026-12-10 visual revision:** remove the detached crescent mantle entirely;
+  its aim-following arc distracted from the silhouette. Keep the avatar
+  modestly larger than the previous pass, with a readable ash-silver edge and
+  only the tight floor shadow attached beneath the body.
+- The shadow stays deep ink (`#05070B`). No detached movement-wake circles,
+  floating shards, decorative arc, or cyan player glow.
 - Exposure damage should fray/erase the shadow from the hem upward. Keep only a
   very small warm trace while the player is actually taking damage; no broad
   orange fire, flicker, or embers.
 - The shot is a faceted **void shard** with a restrained muted-violet/ash rim
   and short dark afterimages, not a bright cyan projectile. Its gameplay effect
   and timing remain unchanged.
+- Movement should not leave separate circular floor-wake stamps. The small
+  shadow pool remains attached directly beneath the body.
 - No floating cyan blocks or crown above the hood; the exposure response stays
   on the shadow fray and subtle ring, not on facial features or bright cloth.
 - Base footprint ≤ the 0.35 u collision radius.

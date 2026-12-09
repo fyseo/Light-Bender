@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-09 (player crescent/void-shot redesign and shadow-fray damage)
+> **Last updated:** 2026-12-10 (removed player mantle arc and movement-wake circles)
 
 ---
 
@@ -442,15 +442,15 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   until every core detail feels right—the player silhouette & cloak feel, fog &
   map-edge blending, controls (bolt, dash, grab), and basic UI—before designing
   or tuning further levels.
-- **Player (locked 2026-12-09 — faceless phantom / broken crescent):** A modestly
-  larger, grounded shadow phantom with a clearer forward cowl, no eyes or legs,
-  and a rigid broken obsidian crescent behind it instead of a fabric cape.
-  Keep the body deep ink (`#05070B`), with a restrained ash-silver silhouette
-  edge and the existing floor-hugging shadow aura. No floating shards or cyan
-  glow. Damage should fray/erase the shadow from the hem upward, with only a
-  tiny warm trace while the player is actually taking light damage—no broad
-  orange fire, flicker, or embers. Base footprint <= 0.35 u; never casts a
-  shadow (C.27).
+- **Player (locked 2026-12-10 — faceless phantom):** A modestly larger,
+  grounded shadow phantom with a clearer forward cowl, no eyes or legs, and no
+  separate mantle or decorative arc. Keep the body deep ink (`#05070B`), with
+  a restrained ash-silver silhouette edge and the tight floor-hugging shadow
+  aura attached beneath it. No detached movement-wake circles, floating
+  shards, or cyan glow. Damage should fray/erase the shadow from the hem
+  upward, with only a tiny warm trace while the player is actually taking light
+  damage—no broad orange fire, flicker, or embers. Base footprint <= 0.35 u;
+  never casts a shadow (C.27).
 - **Bolt (locked 2026-12-09):** A faceted dark void shard with a thin muted
   violet/ash rim and two short dark afterimages; remove the bright cyan core and
   trail glow. Preserve bolt speed, cost, targeting, collision, lamp shatter and
@@ -475,7 +475,7 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 
 ### Open / not scheduled
 
-- Final hood/crescent proportions and motion; live visual signoff for the new
+- Final hood proportions and motion; live visual signoff for the new
   shadow-fray damage and dark void-shot.
 - Lamp shatter collapse + flicker visuals (the gameplay timer already exists).
 - **D6 first pass now in code:** room-entry name card at lower-right, fading over
@@ -492,6 +492,9 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 
 ### Decision log
 
+- **2026-12-10:** user rejected the detached movement-wake circles and crescent
+  mantle on visual review. Remove both; keep only the player body and its
+  attached floor shadow. Leave the void-shot and all gameplay behavior intact.
 - **2026-12-09:** user chose a faceless phantom with an angular/arc-like
   obsidian mantle (not a fabric cape), a dark void-shard projectile, and
   shadow-fray damage with only a tiny warm trace. No eyes; preserve gameplay
@@ -972,3 +975,11 @@ entries.
 - **Notes:** User chose the faceless phantom/arc mantle, dark void shard, and shadow-fray direction. No eyes, cloth cape, cyan projectile core, or changes to bolt speed/cost/targeting/collision/lamp-shatter behavior. The dark shot retains a thin muted-violet/ash edge for readability.
 - **Validation:** `$env:PYTHONPATH='src'; .\.venv\Scripts\python.exe -m lightbender.engine.mesh` → `MESH_TEST_OK vertices=181 triangles=340 base_radius=0.348 mantle_triangles=392`; `.venv\Scripts\python.exe -m unittest discover -s tests -v` → 13 passed; `.venv\Scripts\python.exe main.py --selftest` → `SELFTEST_OK frames=120 ... edge_coverage=1.22%`; `VERBS_TEST_OK aim=ok grab=ok rotate=24 bolt=ok dash=4.50`; compileall and `git diff --check` clean; gameplay-distance and close-up captures reviewed.
 - **Next:** User live-review of the avatar and projectile in Room 1, then make any final art-only adjustment; blocked by human feel/signoff.
+
+### Handoff — D0 remove mantle and movement wakes — 2026-12-10
+- **Status:** complete (automated checks pass; live visual confirmation pending)
+- **Result:** Removed the detached crescent mantle that followed aim and the periodic circular floor-wake stamps left behind while moving. The attached floor shadow, player body, void-shot, and gameplay behavior remain.
+- **Files / git:** `src/lightbender/{app.py,engine/mesh.py}`, `docs/DESIGN_JOURNAL.md`, `PLAN.md`; committed with this entry.
+- **Notes:** `make_shadow_mantle()` and `make_shadow_shard()` were exclusive to these effects and were removed. The smaller `player_cloak_pool` remains attached beneath the body; projectile and dash afterimages are unchanged.
+- **Validation:** `python -m lightbender.engine.mesh` → `MESH_TEST_OK vertices=181 triangles=340 base_radius=0.348`; `python -m lightbender.game.verbs` → `VERBS_TEST_OK`; `python -m unittest discover -s tests -q` → 13 passed; `python main.py --selftest` → `SELFTEST_OK frames=120 ... edge_coverage=1.22%`; `compileall` and `git diff --check` clean.
+- **Next:** User visually reviews the body and movement in Room 1; adjust only if requested. Blocked by nothing.
