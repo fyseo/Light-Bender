@@ -123,10 +123,8 @@ void main() {
     }
 
     // --- Mode 2: Tight, restrained floor shadow around player base ---------
-    // Heavily toned down so it hugs the mantle base rather than creating a big
-    // foggy ring. When the player's main body is safe in shadow (uPlayerLit<0.5),
-    // any outer edge poking into a lit beam cleanly recedes (`discard`) so the
-    // shadow conforms to the light boundary without a false warm cue.
+    // Keep a subdued grounding core under the body, while the outer fringe
+    // fades into lit floor instead of cutting off at a hard light boundary.
     if (uMode == 2) {
         vec2 rel = vWorldPos.xz - uSensePos;
         float ang = atan(rel.y, rel.x);
@@ -136,10 +134,11 @@ void main() {
         float swirl = _fbm2(vec2(ang * 1.8 + uTime * 0.35, rad * 3.0 - uTime * 0.45));
         float shape = vAO + (swirl - 0.48) * 0.24 - uPlayerDanger * 0.25;
 
-        // Safe in shadow: clip any outer fringe that crosses into light so
-        // the player's shadow molds itself to the dark boundary.
-        if (uPlayerLit < 0.5 && litMask > 0.10) {
-            discard;
+        float pool_visibility = 1.0;
+        if (uPlayerLit < 0.5) {
+            float grounding_core = smoothstep(0.32, 0.56, vAO);
+            float light_edge_fade = 1.0 - smoothstep(0.10, 0.68, litMask);
+            pool_visibility = max(light_edge_fade, grounding_core * 0.55);
         }
         if (shape < 0.12) {
             discard;
@@ -155,7 +154,8 @@ void main() {
         vec3 fray_edge = mix(vec3(0.035, 0.025, 0.050), vec3(0.11, 0.065, 0.028), swirl);
         float cut_rim = (1.0 - smoothstep(0.12, 0.20, shape)) * damage_mask;
 
-        vec3 col = mix(quiet_shadow, char_ink, damage_mask) * rim_band * (0.45 + 0.55 * uEmissive)
+        vec3 col = mix(quiet_shadow, char_ink, damage_mask) * rim_band
+            * (0.45 + 0.55 * uEmissive) * pool_visibility
             + fray_edge * cut_rim * 0.10;
 
         FragColor = vec4(col, 1.0);

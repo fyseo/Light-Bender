@@ -449,9 +449,11 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   grounded shadow phantom with a clearer forward cowl, no eyes or legs, and no
   separate mantle or decorative arc. Keep the body deep ink (`#05070B`), with
   a restrained ash-silver silhouette edge and the tight floor-hugging shadow
-  aura attached beneath it. No detached movement-wake circles, floating
-  shards, or cyan glow. Damage should fray/erase the shadow from the hem
-  upward, with only a tiny warm trace while the player is actually taking light
+  aura attached beneath it. Preserve an irregular grounding core under the
+  body at light boundaries; only the outer pool fringe fades into lit floor.
+  No detached movement-wake circles, floating shards, or cyan glow. Damage
+  should fray/erase the shadow from the hem upward, with only a tiny warm trace
+  while the player is actually taking light
   damage—no broad orange fire, flicker, or embers. Base footprint <= 0.35 u;
   never casts a shadow (C.27).
 - **Bolt (locked 2026-12-09):** A faceted dark void shard with a thin muted
@@ -470,8 +472,8 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
 - **Exposure ring:** A thin screen-space exposure arc around the cursor, shown
   below 88% exposure or during a dash fizzle. It displays the remaining shared
   exposure meter and stays separate from shadow-sense; it must never imply
-  "safe". The body remains visible across light boundaries; only the floor
-  shadow pool conforms to lit edges.
+  "safe". The body remains visible across light boundaries; the floor pool
+  retains a subtle attached core beneath it while its outer fringe fades away.
 - **Blocks:** chamfered violet prisms with a top-face orientation mark so 15°
   rotation reads; held/valid-placement feedback. The shadow-preview ghost is
   still required and is on the "never cut" list.
@@ -503,6 +505,10 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   light-boundary clipping only on the floor shadow pool; initialize player
   shader-light state during room load/restart so the intro cannot clip the
   character based on a default dark state.
+- **2026-12-10:** user chose an attached grounding core beneath the player with
+  only the outer floor-pool fringe fading into lit regions. Keep the core
+  irregular and body-sized; do not restore detached/trailing circles or allow
+  the entire pool to spill across the light boundary.
 - **2026-12-10:** user rejected the detached movement-wake circles and crescent
   mantle on visual review. Remove both; keep only the player body and its
   attached floor shadow. Leave the void-shot and all gameplay behavior intact.
@@ -1010,3 +1016,11 @@ entries.
 - **Notes:** This is a validation bed, not a main-sequence room. Dev-unlock via `_unlocked_rooms = len(ROOM_SEQUENCE)` in Phase 7. Audio session needs 4 cues (`gate_open`, `gate_close`, `plate_click`, `switch_thunk`). Player/HUD session unaffected (no new HUD). Only shared file touched will be `config.py` (ROOM_SEQUENCE) in Phase 7.
 - **Validation:** Documentation-only; `git diff --check` clean.
 - **Next:** Phase 1 — implement schema, parsing, and loud validation in `src/lightbender/game/level.py` and `docs/LEVEL_FORMAT.md`. Then a tiny lab room (`_lab.json`) to prove data loads. Blocked by nothing.
+
+### Handoff — D0 attached grounding core at light boundaries — 2026-12-10
+- **Status:** complete (geometry shader compiles; visual review pending)
+- **Result:** Kept a subdued, irregular core of the attached floor pool beneath the body through light boundaries, while smoothly fading the outer fringe by lightmap intensity. The body and gameplay lighting behavior are unchanged.
+- **Files / git:** `shaders/core/geometry.frag`, `PLAN.md`; committed with this entry.
+- **Notes:** The grounding mask uses the pool mesh's existing radial AO so it follows the player; no new mesh, circle, or light/exposure rule was added. The concurrent Lockworks design commit landed as `f9fdf41`; its in-progress `level.py` and audio changes were left untouched.
+- **Validation:** Hidden OpenGL context → `GEOMETRY_SHADER_OK`; `compileall -q src/lightbender` clean; `python -m unittest discover -s tests -q` → 12 passed, 1 failed because the concurrent `Room` schema change requires `signals` and `gates` in the validator. Main app selftest not run against that incomplete schema change.
+- **Next:** User visual review of the player at a light boundary, then tune the core intensity/extent if needed; blocked by nothing.
