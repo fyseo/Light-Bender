@@ -72,6 +72,37 @@ class LampSpec:
     sweep_deg: float = 0.0
     sweep_speed: float = 0.0
     shatterable: bool = True
+    aimable: bool = False
+    aim_arc_deg: float = 120.0
+    aim_speed_deg: float = 90.0
+
+
+@dataclass(slots=True)
+class SignalSpec:
+    """A signal source that can drive gate state."""
+
+    id: str
+    type: str          # "switch" | "plate" | "sensor" | "timer"
+    x: float = 0.0
+    z: float = 0.0
+    radius: float = 1.0
+    mode: str = "hold"         # switch: "latch"|"momentary"; plate: "hold"; timer: "oneshot"
+    want: str = "dark"         # sensor: "dark"|"lit"
+    seconds: float = 4.0       # timer: duration
+    trigger: str = ""          # timer: signal id that starts it
+
+
+@dataclass(slots=True)
+class GateSpec:
+    """A conditional wall/gate that opens when its required signals are satisfied."""
+
+    x: float
+    z: float
+    w: float
+    d: float
+    h: float
+    requires: list[str]        # signal ids that must be satisfied
+    op: str = "and"            # "and" | "or" over requires
 
 
 @dataclass(slots=True)
@@ -95,6 +126,8 @@ class Room:
     walls: list[Wall]
     blocks: list[BlockSpec]
     lamps: list[LampSpec]
+    signals: list[SignalSpec]
+    gates: list[GateSpec]
     backdrop: BackdropSpec
 
 
@@ -261,6 +294,18 @@ def _parse_lamp(value: Any, index: int) -> LampSpec:
     if not isinstance(shatterable, bool):
         raise LevelError(f"{path}shatterable must be true or false (got {shatterable!r})")
 
+    aimable = raw.get("aimable", False)
+    if not isinstance(aimable, bool):
+        raise LevelError(f"{path}aimable must be true or false (got {aimable!r})")
+
+    aim_arc_deg = _number(raw.get("aim_arc_deg", 120.0), f"{path}aim_arc_deg")
+    if aim_arc_deg < 0.0 or aim_arc_deg > 360.0:
+        raise LevelError(f"{path}aim_arc_deg must be within 0..360 (got {aim_arc_deg})")
+
+    aim_speed_deg = _number(raw.get("aim_speed_deg", 90.0), f"{path}aim_speed_deg")
+    if aim_speed_deg <= 0.0:
+        raise LevelError(f"{path}aim_speed_deg must be > 0 (got {aim_speed_deg})")
+
     if math.hypot(direction[0], direction[1]) == 0.0:
         raise LevelError(f"{path}dir must be non-zero (got {list(direction)})")
     if not 1.0 <= cone_deg <= 360.0:
@@ -291,6 +336,130 @@ def _parse_lamp(value: Any, index: int) -> LampSpec:
         sweep_deg=sweep_deg,
         sweep_speed=sweep_speed,
         shatterable=shatterable,
+        aimable=aimable,
+        aim_arc_deg=aim_arc_deg,
+        aim_speed_deg=aim_speed_deg,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Signal / Gate parsers
+# ---------------------------------------------------------------------------
+def _parse_signal(value: Any, index: int) -> SignalSpec:
+    path = f"signals[{index}]."
+    raw = _object(value, f"signals[{index}]")
+
+    signal_id = _string(raw, "id", path)
+    if not signal_id:
+        raise LevelError(f"{path}id must be a non-empty string")
+
+    signal_type = _string(raw, "type", path)
+    if signal_type not in ("switch", "plate", "sensor", "timer"):
+        raise LevelError(
+            f"{path}type must be 'switch', 'plate', 'sensor', or 'timer' "
+            f"(got {signal_type!r})"
+        )
+
+    x = _number(raw.get("x", 0.0), f"{path}x")
+    z = _number(raw.get("z", 0.0), f"{path}z")
+    radius = _number(raw.get("radius", 1.0), f"{path}radius")
+    if radius <= 0.0:
+        raise LevelError(f"{path}radius must be > 0 (got {radius})")
+
+    mode = raw.get("mode", "hold")
+    if signal_type == "switch":
+        if mode not in ("latch", "momentary"):
+            raise LevelError(
+                f"{path}mode must be 'latch' or 'momentary' for switch "
+                f"(got {mode!r})"
+            )
+    elif signal_type == "plate":
+        if mode != "hold":
+            raise LevelError(
+                f"{path}mode must be 'hold' for plate (got {mode!r})"
+            )
+    elif signal_type == "timer":
+        if mode != "oneshot":
+            raise LevelError(
+                f"{path}mode must be 'oneshot' for timer (got {mode!r})"
+            )
+    elif signal_type == "sensor":
+        # sensors are continuous; mode field not used
+        pass
+
+    want = raw.get("want", "dark")
+    if signal_type == "sensor":
+        if want not in ("dark", "lit"):
+            raise LevelError(
+                f"{path}want must be 'dark' or 'lit' for sensor "
+                f"(got {want!r})"
+            )
+
+    seconds = _number(raw.get("seconds", 4.0), f"{path}seconds")
+    if signal_type == "timer" and seconds <= 0.0:
+        raise LevelError(f"{path}seconds must be > 0 for timer (got {seconds})")
+
+    trigger = raw.get("trigger", "")
+    if signal_type == "timer" and not trigger:
+        raise LevelError(f"{path}trigger is required for timer (signal id)")
+
+    return SignalSpec(
+        id=signal_id,
+        type=signal_type,
+        x=x,
+        z=z,
+        radius=radius,
+        mode=mode,
+        want=want,
+        seconds=seconds,
+        trigger=trigger,
+    )
+
+
+def _parse_gate(value: Any, index: int, bounds: Bounds) -> GateSpec:
+    path = f"gates[{index}]."
+    raw = _object(value, f"gates[{index}]")
+
+    x = _number(_require(raw, "x", path), f"{path}x")
+    z = _number(_require(raw, "z", path), f"{path}z")
+    w = _number(_require(raw, "w", path), f"{path}w")
+    d = _number(_require(raw, "d", path), f"{path}d")
+    h = _number(_require(raw, "h", path), f"{path}h")
+    for name, amount in (("w", w), ("d", d), ("h", h)):
+        if amount <= 0.0:
+            raise LevelError(f"{path}{name} must be > 0 (got {amount})")
+
+    xmin, xmax, zmin, zmax = bounds
+    if (
+        x - w * 0.5 < xmin - _BOUNDS_EPS
+        or x + w * 0.5 > xmax + _BOUNDS_EPS
+        or z - d * 0.5 < zmin - _BOUNDS_EPS
+        or z + d * 0.5 > zmax + _BOUNDS_EPS
+    ):
+        raise LevelError(
+            f"{path}must be fully inside bounds "
+            f"(got x={x}, z={z}, w={w}, d={d})"
+        )
+
+    requires = _require(raw, "requires", path)
+    if not isinstance(requires, list):
+        raise LevelError(f"{path}requires must be a list of signal ids (got {requires!r})")
+    for req in requires:
+        if not isinstance(req, str):
+            raise LevelError(f"{path}requires items must be strings (got {req!r})")
+
+    op = raw.get("op", "and")
+    if op not in ("and", "or"):
+        raise LevelError(f"{path}op must be 'and' or 'or' (got {op!r})")
+
+    return GateSpec(
+        x=x,
+        z=z,
+        w=w,
+        d=d,
+        h=h,
+        requires=requires,
+        op=op,
     )
 
 
@@ -372,6 +541,46 @@ def _parse_room(data: Any) -> Room:
         _parse_lamp(value, index) for index, value in enumerate(raw_lamps)
     ]
 
+    # Optional signals (new mechanic: plates, switches, sensors, timers).
+    raw_signals = root.get("signals", [])
+    if not isinstance(raw_signals, list):
+        raise LevelError(f"signals must be a list (got {raw_signals!r})")
+    if len(raw_signals) > 32:
+        raise LevelError(
+            f"signals has {len(raw_signals)} entries, maximum is 32"
+        )
+    signals = [
+        _parse_signal(value, index) for index, value in enumerate(raw_signals)
+    ]
+    # Check for duplicate signal IDs.
+    signal_ids = [s.id for s in signals]
+    if len(signal_ids) != len(set(signal_ids)):
+        seen = set()
+        for sid in signal_ids:
+            if sid in seen:
+                raise LevelError(f"duplicate signal id: {sid!r}")
+            seen.add(sid)
+
+    # Optional gates (conditional walls that open when signals are satisfied).
+    raw_gates = root.get("gates", [])
+    if not isinstance(raw_gates, list):
+        raise LevelError(f"gates must be a list (got {raw_gates!r})")
+    if len(raw_gates) > 32:
+        raise LevelError(
+            f"gates has {len(raw_gates)} entries, maximum is 32"
+        )
+    gates = [
+        _parse_gate(value, index, bounds) for index, value in enumerate(raw_gates)
+    ]
+    # Validate that gate `requires` reference existing signal IDs.
+    valid_signal_ids = set(signal_ids)
+    for gate in gates:
+        for req in gate.requires:
+            if req not in valid_signal_ids:
+                raise LevelError(
+                    f"gate at ({gate.x}, {gate.z}) references unknown signal id {req!r}"
+                )
+
     # Optional backdrop fog settings (validated loudly per RULES D.34).
     # fog_start is the distance outside the room bounds where fog begins;
     # fog_end is the distance outside the bounds where fog becomes opaque.
@@ -399,6 +608,8 @@ def _parse_room(data: Any) -> Room:
         walls=walls,
         blocks=blocks,
         lamps=lamps,
+        signals=signals,
+        gates=gates,
         backdrop=backdrop,
     )
 

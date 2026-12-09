@@ -19,6 +19,8 @@ multiple of 15. `bounds` is `[xmin, xmax, zmin, zmax]`. Every field below is
 | `walls` | array of objects | — | Static walls, see below. No upper limit; Room 1 uses 7. |
 | `blocks` | array of objects | — | Movable blocks, see below. At most `MAX_CASTERS` (8). |
 | `lamps` | array of objects | — | Static spotlights, see below. At most `MAX_LAMPS` (6). |
+| `signals` | array of objects | — | **Optional.** Signal sources (plates, switches, sensors, timers) that drive gates. Max 32. |
+| `gates` | array of objects | — | **Optional.** Conditional walls that open when their required signals are satisfied. Max 32. |
 
 ### `exit`
 
@@ -69,6 +71,9 @@ light.
 | `range` | float | world units | Floor reach; must be `> 0`. |
 | `color` | `[float, float, float]` | linear RGB | Three channels, each in `0 .. 1`. |
 | `shatterable` | bool | — | Optional, default `true`. `false` makes the lamp armored: bolts pass through and it can never be extinguished. Use it when a room's solve depends on the lamp staying alive. |
+| `aimable` | bool | — | Optional, default `false`. `true` makes the lamp rotatable by the player (RMB grab + wheel). |
+| `aim_arc_deg` | float | degrees | Optional, default `120`. Total angular arc the lamp can sweep when aimable. Must be `0 .. 360`. |
+| `aim_speed_deg` | float | degrees/s | Optional, default `90`. Rotation speed when aimable. Must be `> 0`. |
 
 `room_cones` converts each lamp to `shadow_volume.Cone(pos, dir, cone_deg, range)`.
 `room_casters` returns every wall footprint and every starting block footprint
@@ -86,6 +91,76 @@ Static lamps retain the existing fields. A lamp becomes sweeping by adding:
 Sweeping lamps oscillate around their base direction. The cone direction and
 rendered floor truth use the same lamp state. No external art, downloaded
 textures, or compatibility OpenGL path is added for sweep visuals.
+
+---
+
+## Optional signals (mechanics layer)
+
+A **signal** is a named source of boolean state that can drive **gates**. Signals
+are evaluated continuously (or on trigger for timers) and have no direct visual
+representation — they are wired to gates via their `id`.
+
+| Field | Type | Units | Meaning |
+|---|---|---|---|
+| `id` | string | — | **Required.** Unique identifier referenced by gates. |
+| `type` | string | — | **Required.** One of `"switch"`, `"plate"`, `"sensor"`, `"timer"`. |
+| `x` | float | world units | Centre X (for plate/sensor/switch). Default `0`. |
+| `z` | float | world units | Centre Z (for plate/sensor/switch). Default `0`. |
+| `radius` | float | world units | Interaction radius (for plate/sensor/switch). Default `1.0`. Must be `> 0`. |
+| `mode` | string | — | Behaviour variant. Switch: `"latch"` (toggle) or `"momentary"` (hold). Plate: `"hold"`. Timer: `"oneshot"`. Default `"hold"`. |
+| `want` | string | — | Sensor only: `"dark"` (true when point is unlit) or `"lit"` (true when lit). Default `"dark"`. |
+| `seconds` | float | seconds | Timer only: duration the signal stays true after trigger. Default `4.0`. Must be `> 0`. |
+| `trigger` | string | — | Timer only: signal `id` that starts the timer. Required for timers. |
+
+Signal semantics:
+
+- **Switch (`"switch"`):** Wall-mounted lever. `"latch"` toggles on/off each activation; `"momentary"` is true only while the player interacts.
+- **Plate (`"plate"`):** Floor pressure disc. True while a block **or the player** stands within `radius`. False otherwise.
+- **Sensor (`"sensor"`):** Light-level rune. Continuously evaluates `is_lit_at(x, z)`. `"dark"` = true when the point is in shadow; `"lit"` = true when lit. **Placement matters:** the sensor reads the *current* light truth, which excludes any gate it controls (to avoid feedback loops).
+- **Timer (`"timer"`):** One-shot delay. When its `trigger` signal becomes true, the timer runs for `seconds`, then expires. Does not retrigger while running.
+
+---
+
+## Optional gates (mechanics layer)
+
+A **gate** is a conditional wall box that participates in collision, shadow casting,
+and the lightmap **only while closed**. When its required signals are satisfied
+(`op = "and"` → all true; `op = "or"` → any true), the gate disappears from
+the world, opening a passage.
+
+| Field | Type | Units | Meaning |
+|---|---|---|---|
+| `x` | float | world units | Gate box centre X. |
+| `z` | float | world units | Gate box centre Z. |
+| `w` | float | world units | Width along X; must be `> 0`. |
+| `d` | float | world units | Depth along Z; must be `> 0`. |
+| `h` | float | world units | Height along Y; must be `> 0`. Use `1.2` for low walls. |
+| `requires` | `[string, ...]` | — | **Required.** List of signal `id`s that control this gate. Empty = always open. |
+| `op` | string | — | Logic over `requires`: `"and"` (all must be true) or `"or"` (any true). Default `"and"`. |
+
+The gate box must be **fully inside** `bounds` and must not overlap other walls
+(touching edges allowed). Every signal id in `requires` must exist in `signals[]`.
+
+When closed, the gate is a full-height occluder for the lightmap and a solid
+collision box. When open, it is removed from both. The lightmap signature
+includes gate state, so opening/closing triggers an immediate rebuild.
+
+---
+
+## Optional sweeping lamps
+
+Static lamps retain the existing fields. A lamp becomes sweeping by adding:
+
+| Field | Type | Units | Meaning |
+|---|---|---|---|
+| `sweep_deg` | float | degrees | Total angular sweep around `dir`; `0` means static |
+| `sweep_speed` | float | radians-like phase units/s | Required and positive when `sweep_deg > 0` |
+
+Sweeping lamps oscillate around their base direction. The cone direction and
+rendered floor truth use the same lamp state. No external art, downloaded
+textures, or compatibility OpenGL path is added for sweep visuals.
+
+---
 
 ## Optional backdrop
 
@@ -119,6 +194,14 @@ missing keys, wrong types, spawn/exit outside `bounds`, walls or rotated block
 footprints outside `bounds`, overlapping walls, more than `MAX_LAMPS` lamps or
 `MAX_CASTERS` blocks, `cone_deg` outside `1..360`, `range <= 0`, a zero `dir`,
 an out-of-range `color`, or an `angle_deg` that is not a multiple of 15.
+
+Additional validation for new mechanics (Phase 1+):
+- `signals[]`: max 32; each must have unique `id`; `type` must be valid;
+  `mode`/`want`/`seconds`/`trigger` must match `type`.
+- `gates[]`: max 32; must be inside `bounds`; `requires` items must reference
+  existing signal `id`s; `op` must be `"and"` or `"or"`.
+- `lamps[i].aimable`: boolean; if `true`, `aim_arc_deg` in `0..360`,
+  `aim_speed_deg > 0`.
 
 ## Complete example: `levels/room01.json`
 
