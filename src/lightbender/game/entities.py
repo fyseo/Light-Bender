@@ -191,6 +191,101 @@ class Bolt(Entity):
             self.alive = False
 
 
+@dataclass(slots=True)
+class Signal(Entity):
+    """A signal source: switch, plate, sensor, or timer. Evaluates to a boolean state."""
+
+    type: str = "switch"                    # "switch" | "plate" | "sensor" | "timer"
+    mode: str = "hold"                      # switch: "latch"|"momentary"; plate: "hold"; timer: "oneshot"
+    want: str = "dark"                      # sensor: "dark"|"lit"
+    radius: float = 1.0
+    seconds: float = 4.0                    # timer duration
+    trigger: str = ""                       # timer: signal id that starts it
+    spec_id: str = ""                       # the signal id from level JSON (e.g. "p1")
+    _state: bool = field(default=False, init=False, repr=False)   # current evaluated state
+    _prev_state: bool = field(default=False, init=False, repr=False) # state at end of previous frame
+    _latched: bool = field(default=False, init=False, repr=False) # for latch switches
+    _timer_left: float = field(default=0.0, init=False, repr=False) # timer countdown
+
+    def evaluate(self, world: WorldView) -> bool:
+        """Evaluate the signal given the current world state."""
+        if self.type == "switch":
+            if self.mode == "latch":
+                return self._latched
+            return self._state  # momentary: true only while held
+        elif self.type == "plate":
+            # True if player or any alive block is within radius
+            px, pz = world.player.pos.x, world.player.pos.z
+            if (px - self.pos.x) ** 2 + (pz - self.pos.z) ** 2 <= self.radius * self.radius:
+                return True
+            for block in world.blocks:
+                if block.alive:
+                    bx, bz = block.pos.x, block.pos.z
+                    if (bx - self.pos.x) ** 2 + (bz - self.pos.z) ** 2 <= self.radius * self.radius:
+                        return True
+            return False
+        elif self.type == "sensor":
+            # Evaluate light level at sensor position
+            lit = world.is_lit_at(self.pos.x, self.pos.z)
+            return (not lit) if self.want == "dark" else lit
+        elif self.type == "timer":
+            if self._timer_left > 0.0:
+                return True
+            # Check trigger
+            trigger_signal = next((s for s in world.signals if s.id == self.trigger), None)
+            if trigger_signal and trigger_signal.evaluate(world):
+                self._timer_left = self.seconds
+                return True
+            return False
+        return False
+
+    def update(self, dt: float, world: WorldView) -> None:
+        """Advance timers and evaluate state."""
+        if self.type == "timer":
+            if self._timer_left > 0.0:
+                self._timer_left = max(0.0, self._timer_left - dt)
+        # For switches, state is set externally (via interaction)
+        # For plates/sensors, state is evaluated on demand
+        self._state = self.evaluate(world)
+
+
+@dataclass(slots=True)
+class Gate(Entity):
+    """A conditional wall/gate: open = removed from world; closed = solid caster + collider."""
+
+    size: tuple[float, float] = (1.0, 1.0)  # (width_x, depth_z)
+    angle: float = 0.0
+    requires: list[str] = field(default_factory=list)  # signal ids
+    op: str = "and"                   # "and" | "or"
+    _open: bool = field(default=False, init=False, repr=False)
+
+    def footprint(self) -> list[tuple[float, float]]:
+        """Return 4 convex CCW corners in world XZ."""
+        hw = float(self.size[0]) * 0.5
+        hd = float(self.size[1]) * 0.5
+        cx = float(self.pos.x)
+        cz = float(self.pos.z)
+        c = math.cos(self.angle)
+        s = math.sin(self.angle)
+        base = ((-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd))
+        return [(cx + c * lx + s * lz, cz - s * lx + c * lz) for lx, lz in base]
+
+    def is_open(self, signals: dict[str, Signal]) -> bool:
+        """Evaluate whether this gate should be open given current signal states."""
+        if not self.requires:
+            return True
+        states = []
+        for req in self.requires:
+            sig = signals.get(req)
+            if sig is None:
+                states.append(False)
+            else:
+                states.append(sig)
+        if self.op == "and":
+            return all(states)
+        return any(states)
+
+
 class WorldView(Protocol):
     """Duck-typed world passed to ``update``; not implemented here.
 
@@ -200,6 +295,8 @@ class WorldView(Protocol):
         lamps: list of Lamp light sources.
         bolts: list of in-flight Bolt projectiles.
         walls: list of collision.Box static walls.
+        signals: list of Signal sources.
+        gates: list of Gate entities.
 
     ``is_lit_at`` is the CPU shadow truth (Gate 2); never sample the GPU
     lightmap from gameplay. ``light_level_at`` is summed cone light, clamped
@@ -211,6 +308,8 @@ class WorldView(Protocol):
     lamps: list[Lamp]
     bolts: list[Bolt]
     walls: list[Box]
+    signals: list[Signal]
+    gates: list[Gate]
 
     def is_lit_at(self, x: float, z: float) -> bool:
         """Return whether (x, z) is lit by any cone without shadow."""

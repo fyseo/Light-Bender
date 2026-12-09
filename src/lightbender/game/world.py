@@ -15,7 +15,7 @@ import glm
 from lightbender import config
 from lightbender.contracts import LightSource
 from lightbender.game.collision import Box
-from lightbender.game.entities import Block, Bolt, Lamp, Player
+from lightbender.game.entities import Block, Bolt, Lamp, Player, Signal, Gate
 from lightbender.game.exposure import ExposureMeter
 from lightbender.render.shadow_volume import lit_count
 
@@ -83,6 +83,38 @@ class World:
         self.bolts: list[Bolt] = []
         self._next_id = next_id + 1
 
+        # Signals & Gates (new mechanics)
+        self.signals: list[Signal] = []
+        for spec in room.signals:
+            self.signals.append(
+                Signal(
+                    id=next_id,
+                    pos=glm.vec3(spec.x, 0.0, spec.z),
+                    radius=spec.radius,
+                    type=spec.type,
+                    mode=spec.mode,
+                    want=spec.want,
+                    seconds=spec.seconds,
+                    trigger=spec.trigger,
+                    spec_id=spec.id,
+                )
+            )
+            next_id += 1
+
+        self.gates: list[Gate] = []
+        for spec in room.gates:
+            self.gates.append(
+                Gate(
+                    id=next_id,
+                    pos=glm.vec3(spec.x, 0.0, spec.z),
+                    size=(spec.w, spec.d),
+                    angle=0.0,  # gates are axis-aligned
+                    requires=spec.requires,
+                    op=spec.op,
+                )
+            )
+            next_id += 1
+
         self._light_signature: tuple | None = None
 
     # -- ids -----------------------------------------------------------------
@@ -96,9 +128,12 @@ class World:
         return [lamp.cone() for lamp in self.lamps if lamp.alive]
 
     def casters(self):
+        # Build a quick lookup of signal states for gate evaluation
+        signal_states = {s.spec_id: s._state for s in self.signals}
         return [
             *(self._wall_footprint(wall) for wall in self.walls),
             *(block.footprint() for block in self.blocks if block.alive),
+            *(gate.footprint() for gate in self.gates if not gate.is_open(signal_states)),
         ]
 
     @staticmethod
@@ -124,7 +159,12 @@ class World:
     def collision_boxes(self) -> list[Box]:
         from lightbender.game.collision import box_from_block
 
-        return [*self.walls, *(box_from_block(block) for block in self.blocks)]
+        signal_states = {s.spec_id: s._state for s in self.signals}
+        gate_boxes = [
+            Box(center=(gate.pos.x, gate.pos.z), half=(gate.size[0] * 0.5, gate.size[1] * 0.5))
+            for gate in self.gates if not gate.is_open(signal_states)
+        ]
+        return [*self.walls, *(box_from_block(block) for block in self.blocks), *gate_boxes]
 
     # -- change detection ----------------------------------------------------
     def light_signature(self) -> tuple:
@@ -137,6 +177,8 @@ class World:
             if lamp.shatter_left > config.LAMP_FLICKER_TIME:
                 return 0
             return 1
+
+        signal_states = {s.spec_id: s._state for s in self.signals}
 
         return (
             tuple(
@@ -155,6 +197,10 @@ class World:
                  round(block.angle, 4))
                 for block in self.blocks
             ),
+            tuple(
+                (gate.id, 1 if not gate.is_open(signal_states) else 0)
+                for gate in self.gates
+            ),
         )
 
     def lights_changed(self) -> bool:
@@ -163,6 +209,79 @@ class World:
             return False
         self._light_signature = signature
         return True
+
+    # -- signal/gate update --------------------------------------------------
+    def update_signals_and_gates(self, dt: float) -> None:
+        """Evaluate all signals and update gate open/closed state.
+
+        Uses previous frame's gate states for signal evaluation to avoid
+        feedback loops (e.g., sensor -> gate -> light -> sensor).
+        Timers use rising-edge detection on their trigger signal using
+        each signal's `_prev_state` (state at end of previous frame).
+        """
+        # Capture gate states at start of frame (based on previous frame's signal states)
+        prev_gate_states = {
+            gate.id: not gate.is_open({s.spec_id: s._prev_state for s in self.signals})
+            for gate in self.gates
+        }
+
+        # Build a fixed caster list for signal evaluation (excluding gate feedback)
+        # Gates that were closed last frame stay as casters for signal evaluation
+        fixed_casters = [
+            *(self._wall_footprint(wall) for wall in self.walls),
+            *(block.footprint() for block in self.blocks if block.alive),
+            *(gate.footprint() for gate in self.gates if prev_gate_states.get(gate.id, True)),
+        ]
+
+        # Pass 1: Evaluate non-timer signals (sensors, plates, switches)
+        # These only depend on previous frame's gate states (via fixed_casters)
+        for signal in self.signals:
+            if signal.type == "sensor":
+                # Sensor: evaluate light level using fixed casters
+                lit = lit_count((signal.pos.x, signal.pos.z), self.cones(), fixed_casters, self.bounds) > 0
+                signal._state = (not lit) if signal.want == "dark" else lit
+            elif signal.type == "plate":
+                # Plate: check player/block position (no gate dependency)
+                px, pz = self.player.pos.x, self.player.pos.z
+                on_plate = (px - signal.pos.x) ** 2 + (pz - signal.pos.z) ** 2 <= signal.radius * signal.radius
+                if not on_plate:
+                    for block in self.blocks:
+                        if block.alive:
+                            bx, bz = block.pos.x, block.pos.z
+                            if (bx - signal.pos.x) ** 2 + (bz - signal.pos.z) ** 2 <= signal.radius * signal.radius:
+                                on_plate = True
+                                break
+                signal._state = on_plate
+            elif signal.type == "switch":
+                # Switch: state set externally (latch/momentary handled elsewhere)
+                # _state already reflects current state; for momentary, it's set by interaction
+                pass
+            # Timers handled in pass 2
+
+        # Pass 2: Evaluate timers using rising-edge detection on trigger signal
+        # Rising edge = trigger._state is True now, but trigger._prev_state was False
+        for signal in self.signals:
+            if signal.type != "timer":
+                continue
+            # Timer: advance countdown, check trigger on RISING EDGE only
+            if signal._timer_left > 0.0:
+                signal._timer_left = max(0.0, signal._timer_left - dt)
+                signal._state = True
+            else:
+                # Find trigger signal
+                trigger = next((s for s in self.signals if s.spec_id == signal.trigger), None)
+                if trigger and trigger._state and not trigger._prev_state:
+                    signal._timer_left = signal.seconds
+                    signal._state = True
+                else:
+                    signal._state = False
+
+        # Update _prev_state for all signals at end of frame
+        for signal in self.signals:
+            signal._prev_state = signal._state
+
+        # Gate states are implicit in is_open() which reads current signal states
+        # light_signature() will detect changes next frame
 
     # -- progress ------------------------------------------------------------
     def at_exit(self) -> bool:
