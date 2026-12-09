@@ -57,18 +57,22 @@ class World:
                 range=spec.range,
                 color=glm.vec3(*spec.color),
             )
-            self.lamps.append(
-                Lamp(
-                    id=next_id,
-                    pos=glm.vec3(spec.x, 0.0, spec.z),
-                    radius=0.0,
-                    source=source,
-                    base_range=spec.range,
-                    sweep_deg=spec.sweep_deg,
-                    sweep_speed=spec.sweep_speed,
-                    shatterable=spec.shatterable,
-                )
+            lamp = Lamp(
+                id=next_id,
+                pos=glm.vec3(spec.x, 0.0, spec.z),
+                radius=0.0,
+                source=source,
+                base_range=spec.range,
+                sweep_deg=spec.sweep_deg,
+                sweep_speed=spec.sweep_speed,
+                shatterable=spec.shatterable,
+                aimable=spec.aimable,
+                aim_arc_deg=spec.aim_arc_deg,
+                aim_speed_deg=spec.aim_speed_deg,
             )
+            # Store base facing for aimable lamps
+            lamp.set_base_facing(spec.dir[0], spec.dir[1])
+            self.lamps.append(lamp)
             next_id += 1
 
         self.player = Player(

@@ -62,6 +62,7 @@ class Player(Entity):
     dash_cooldown: float = 0.0
     dash_dir: glm.vec3 = field(default_factory=lambda: glm.vec3(0.0, 0.0, 1.0))  # unit XZ, set when dash starts
     held: int | None = None  # id of the grabbed Block
+    held_lamp: int | None = None  # id of the grabbed aimable Lamp
     respawn_freeze: float = 0.0  # > 0 during the bleachout freeze
 
     def update(self, dt: float, world: WorldView) -> None:
@@ -80,6 +81,7 @@ class Player(Entity):
         self.dash_cooldown = 0.0
         self.dash_dir = glm.vec3(0.0, 0.0, 1.0)
         self.held = None
+        self.held_lamp = None
         self.respawn_freeze = 0.0
         self.meter.reset()
         self.alive = True
@@ -131,6 +133,13 @@ class Lamp(Entity):
     shatterable: bool = True
     _sweep_phase: float = field(default=0.0, init=False, repr=False)
 
+    # Aimable lamp fields (for player-controlled rotation)
+    aimable: bool = False
+    aim_arc_deg: float = 120.0      # total angular arc the lamp can sweep
+    aim_speed_deg: float = 90.0     # rotation speed in degrees/sec
+    _aim_offset: float = field(default=0.0, init=False, repr=False)  # current offset from base dir (radians)
+    _base_facing: tuple[float, float] = field(default=(1.0, 0.0), init=False, repr=False)  # stored base direction
+
     def cone(self) -> Cone:
         """Current floor cone; range 0 while dark, 0.5*base flicker, else base."""
         src = self.source
@@ -145,8 +154,25 @@ class Lamp(Entity):
             rng = 0.5 * self.base_range
         elif dark:
             rng = 0.0
-        facing_x = float(src.dir.x)
-        facing_z = float(src.dir.z)
+
+        # Base facing from source (or stored base for aimable lamps)
+        if self.aimable:
+            base_x, base_z = self._base_facing
+        else:
+            base_x, base_z = float(src.dir.x), float(src.dir.z)
+
+        facing_x, facing_z = base_x, base_z
+
+        # Apply aim offset for aimable lamps
+        if self.aimable and self._aim_offset != 0.0:
+            cos_a = math.cos(self._aim_offset)
+            sin_a = math.sin(self._aim_offset)
+            facing_x, facing_z = (
+                base_x * cos_a - base_z * sin_a,
+                base_x * sin_a + base_z * cos_a,
+            )
+
+        # Apply sweep oscillation (independent of aim)
         if self.sweep_deg > 0.0:
             offset = math.radians(self.sweep_deg * 0.5) * math.sin(self._sweep_phase)
             cos_a = math.cos(offset)
@@ -155,12 +181,27 @@ class Lamp(Entity):
                 facing_x * cos_a - facing_z * sin_a,
                 facing_x * sin_a + facing_z * cos_a,
             )
+
         return Cone(
             pos=(float(src.pos.x), float(src.pos.z)),
             facing=(facing_x, facing_z),
             cone_deg=float(src.cone_deg),
             range=float(rng),
         )
+
+    def rotate_aim(self, delta_deg: float) -> None:
+        """Rotate the aimable lamp by delta_deg (clamped to aim_arc_deg)."""
+        if not self.aimable:
+            return
+        max_offset = math.radians(self.aim_arc_deg * 0.5)
+        delta_rad = math.radians(delta_deg)
+        self._aim_offset = max(-max_offset, min(max_offset, self._aim_offset + delta_rad))
+
+    def set_base_facing(self, dir_x: float, dir_z: float) -> None:
+        """Store the base facing direction (called on init)."""
+        self._base_facing = (dir_x, dir_z)
+        # Also update source.dir for non-aimable behavior consistency
+        self.source.dir = glm.vec3(dir_x, 0.0, dir_z)
 
     def shatter(self) -> None:
         """Start collapse: shatter_left = 4.0 + 0.5 (LAMP_SHATTER + FLICKER)."""

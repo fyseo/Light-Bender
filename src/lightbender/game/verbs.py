@@ -391,6 +391,82 @@ def try_rotate(world, notches: int) -> bool:
     return True
 
 
+# --- 3b. aim lamp -------------------------------------------------------------
+
+def try_grab_lamp(world, aim) -> int | None:
+    """Grab the nearest aimable lamp within GRAB_RANGE that the cursor is on.
+
+    Cursor is "on" a lamp when aim is within GRAB_RANGE of its centre.
+    On success ``player.held_lamp = lamp.id``; returns the id, else None.
+    """
+    aim_xz = _aim_xz(aim)
+    if aim_xz is None:
+        return None
+    player = world.player
+    px, pz = _player_xz(player)
+    ax, az = aim_xz
+
+    best: Lamp | None = None
+    best_dist = math.inf
+    for lamp in world.lamps:
+        if not getattr(lamp, "alive", True) or not lamp.aimable:
+            continue
+        lx = float(lamp.pos.x)
+        lz = float(lamp.pos.z)
+        center_dist = math.hypot(lx - px, lz - pz)
+        if center_dist > GRAB_RANGE + _EPS:
+            continue  # centre must be within GRAB_RANGE of the player
+        # Cursor must also be near the lamp.
+        near_cursor = math.hypot(lx - ax, lz - az) <= GRAB_RANGE + _EPS
+        if not near_cursor:
+            continue
+        if center_dist < best_dist:
+            best = lamp
+            best_dist = center_dist
+
+    if best is None:
+        return None
+    player.held_lamp = best.id
+    return best.id
+
+
+def release_lamp(world) -> None:
+    """Release the currently held aimable lamp."""
+    player = world.player
+    player.held_lamp = None
+
+
+def try_aim_lamp(world, notches: int) -> bool:
+    """Rotate the held aimable lamp by notches * aim_speed_deg / 60 (per frame).
+
+    Returns True if the lamp was rotated.
+    """
+    try:
+        notches = int(notches)
+    except (TypeError, ValueError):
+        return False
+    if notches == 0:
+        return False
+    player = world.player
+    if player.held_lamp is None:
+        return False
+    lamp = _find_lamp(world, player.held_lamp)
+    if lamp is None:
+        return False
+    # Rotation per frame: notches * (aim_speed_deg / 60) degrees
+    # This assumes 60 FPS; call once per frame with notches=+1/-1
+    delta_deg = notches * (lamp.aim_speed_deg / 60.0)
+    lamp.rotate_aim(delta_deg)
+    return True
+
+
+def _find_lamp(world, lamp_id: int) -> Lamp | None:
+    for lamp in world.lamps:
+        if lamp.id == lamp_id:
+            return lamp
+    return None
+
+
 # --- 4. bolt ------------------------------------------------------------------
 
 def _solid_boxes(world) -> list[Box]:

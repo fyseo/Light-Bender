@@ -63,10 +63,13 @@ from lightbender.game.state import GameState, StateMachine
 from lightbender.game.verbs import (
     aim_point,
     release_grab,
+    release_lamp,
     step_player,
+    try_aim_lamp,
     try_bolt,
     try_dash,
     try_grab,
+    try_grab_lamp,
     try_rotate,
     update_bolts,
     update_grab,
@@ -164,6 +167,7 @@ class App:
         self._fps = 0.0
         self.debug_lines = DebugLines(4096) if HAS_DEBUG_DRAW else None
         self._grabbing = False
+        self._aiming_lamp = False
         self._bolt_flash = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail: list[tuple[float, float, float, float]] = []
@@ -811,6 +815,7 @@ class App:
         self.room = load_room(self.room_path)
         self.world = World(self.room)
         self._grabbing = False
+        self._aiming_lamp = False
         self._bolt_flash = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
@@ -913,6 +918,7 @@ class App:
         self.world = World(self.room)
         self.world.player.meter.reset(config.EXPOSURE_RESPAWN)
         self._grabbing = False
+        self._aiming_lamp = False
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
         self._idle_time = 0.0
@@ -996,8 +1002,10 @@ class App:
         bar_target = 1.0 if self._ui_mode == "paused" else 0.0
         self._top_bar_open += (bar_target - self._top_bar_open) * min(1.0, dt * 14.0)
 
-        # Hide system cursor in gameplay, show in menus
-        want_cursor_hidden = self._ui_mode == "playing"
+        # The game's geometric reticle is the only cursor, in every UI mode.
+        # Keep the OS pointer hidden so it cannot double up in play or vanish
+        # under borderless-fullscreen quirks in menus.
+        want_cursor_hidden = True
         if want_cursor_hidden != getattr(self, "_cursor_hidden", False):
             glfw.set_input_mode(self.window, glfw.CURSOR,
                                glfw.CURSOR_HIDDEN if want_cursor_hidden else glfw.CURSOR_NORMAL)
@@ -1126,12 +1134,17 @@ class App:
             self.renderer.ui_prompt_pulse = 0.0
 
             if self._settings_open:
+                layout = self._settings_layout(width, height)
+                kind, _ = self._settings_hit(layout, mx, my)
+                self.renderer.reticle_interact = 0.0 if kind == "outside" else 0.6
                 self._update_settings_panel(width, height, mx, my, clicked)
                 self.input.end_frame()
                 return
 
             if self._quit_confirm:
                 yes, no = self._quit_prompt_buttons(width, height)
+                over_button = self._inside(mx, my, yes) or self._inside(mx, my, no)
+                self.renderer.reticle_interact = 0.75 if over_button else 0.0
                 if clicked:
                     if self._inside(mx, my, yes):
                         # From any menu: quit the game
@@ -1156,6 +1169,7 @@ class App:
                     if self._inside(mx, my, rect):
                         self._bar_hover = name
                         break
+            self.renderer.reticle_interact = 0.85 if self._bar_hover else 0.0
 
             if clicked:
                 if self._bar_hover == "close":
@@ -1218,6 +1232,9 @@ class App:
 
         if self.state.state is GameState.VICTORY or self._ui_mode == "victory":
             self.renderer.reticle_show = 0.0
+            self.renderer.reticle_blocked = 0.0
+            self.renderer.reticle_interact = 0.0
+            self.renderer.reticle_hurt = 0.0
             self.renderer.ui_veil = max(self._fade_alpha, 0.78)
             self.renderer.ui_prompt_pulse = 1.0 - self._fade_alpha
             self.renderer.ui_prompt_y = height * 0.28
@@ -1278,8 +1295,14 @@ class App:
                 self._bolt_flash = 0.6
 
         if self.input.mouse_pressed(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
+            # Try grabbing a block first, then an aimable lamp
             if try_grab(world, aim) is not None:
                 self._grabbing = True
+                self._aiming_lamp = False
+                self.audio.play("grab")
+            elif try_grab_lamp(world, aim) is not None:
+                self._grabbing = False
+                self._aiming_lamp = True
                 self.audio.play("grab")
 
         if self._grabbing:
@@ -1292,11 +1315,24 @@ class App:
                 release_grab(world)
                 self._grabbing = False
 
+        if self._aiming_lamp:
+            if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
+                # Holding lamp - could update position if needed (currently stationary)
+                pass
+            else:
+                release_lamp(world)
+                self._aiming_lamp = False
+
         notches = int(round(self.input.scroll))
-        if notches and self._grabbing:
-            if try_rotate(world, notches):
-                self.audio.play("rotate")
-                self._tutorial_rotated = True
+        if notches:
+            if self._grabbing:
+                if try_rotate(world, notches):
+                    self.audio.play("rotate")
+                    self._tutorial_rotated = True
+            elif self._aiming_lamp:
+                if try_aim_lamp(world, notches):
+                    # Lamp rotated - lighting will update on next frame
+                    pass
 
         lamp_states = {lamp.id: lamp.shatter_left for lamp in world.lamps}
         update_bolts(world, dt)
@@ -1305,6 +1341,8 @@ class App:
             for lamp in world.lamps
         ):
             self.audio.play("shatter")
+        # --- signals + gates -------------------------------------------------
+        world.update_signals_and_gates(dt)
         # --- lamps + lighting ----------------------------------------------
         shatter_times = {lamp.id: lamp.shatter_left for lamp in world.lamps}
         for lamp in world.lamps:
@@ -1714,6 +1752,14 @@ class App:
                 )
         if self._ui_mode == "paused" or self.state.state is GameState.PAUSED:
             self._draw_pause_bar_shapes(ui, width, height)
+        if self._ui_mode != "playing" or self.state.state is GameState.PAUSED:
+            # Non-playing screens hide the composite reticle (the settings
+            # panel would cover it), so draw the same cursor last, over every
+            # menu layer, with the shared hover-growth feedback.
+            cx, cy = self.renderer.reticle
+            grow = max(0.0, min(1.0, self.renderer.reticle_interact))
+            ui.ring(cx, cy, 6.5 + 3.0 * grow, 1.9, ASH_SILVER, 0.82, segments=32)
+            ui.circle(cx, cy, 1.9, ASH_SILVER, 0.90, segments=16)
         ui.draw(width, height)
 
     def _draw_pause_bar_shapes(self, ui, width: int, height: int) -> None:
