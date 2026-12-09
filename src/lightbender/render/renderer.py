@@ -53,6 +53,7 @@ class Renderer:
         self.sh_threshold = Shader(shader_dir / "fullscreen.vert", shader_dir / "bloom_threshold.frag")
         self.sh_blur = Shader(shader_dir / "fullscreen.vert", shader_dir / "blur.frag")
         self.sh_composite = Shader(shader_dir / "fullscreen.vert", shader_dir / "composite.frag")
+        self.sh_cursor = Shader(shader_dir / "fullscreen.vert", config.SHADER_DIR / "ui" / "cursor.frag")
 
         self.near = 0.1
         self.far = 120.0
@@ -167,6 +168,7 @@ class Renderer:
             self.sh_threshold,
             self.sh_blur,
             self.sh_composite,
+            self.sh_cursor,
         ):
             shader.reload()
         self.ui_shapes.reload_shaders()
@@ -374,3 +376,66 @@ class Renderer:
         self.quad.draw()
 
         GL.glEnable(GL.GL_DEPTH_TEST)
+
+    def draw_cursor(self, time: float) -> None:
+        """Draw the menu cursor over the finished frame.
+
+        Reuses the composite reticle's SDF maths so menus show exactly the
+        same anti-aliased ring + dot as gameplay. Drawn last (after the UI
+        overlay and text), so panels can never hide it. Scissored to a small
+        box around the pointer because the quad itself covers the screen.
+        """
+        cx, cy = float(self.reticle[0]), float(self.reticle[1])
+        margin = 20.0
+        if (
+            cx < -margin
+            or cy < -margin
+            or cx > self.width + margin
+            or cy > self.height + margin
+        ):
+            return
+
+        previous_blend = bool(GL.glIsEnabled(GL.GL_BLEND))
+        previous_depth = bool(GL.glIsEnabled(GL.GL_DEPTH_TEST))
+        previous_scissor = bool(GL.glIsEnabled(GL.GL_SCISSOR_TEST))
+        previous_src = int(GL.glGetIntegerv(GL.GL_BLEND_SRC_RGB))
+        previous_dst = int(GL.glGetIntegerv(GL.GL_BLEND_DST_RGB))
+        previous_box = GL.glGetIntegerv(GL.GL_SCISSOR_BOX)
+
+        shader = self.sh_cursor
+        shader.use()
+        shader.set_vec2("uResolution", (float(self.width), float(self.height)))
+        shader.set_vec2("uMouse", (cx, cy))
+        shader.set_float("uInteract", float(self.reticle_interact))
+        shader.set_float("uBlocked", float(self.reticle_blocked))
+        shader.set_float("uHurt", float(self.reticle_hurt))
+        shader.set_float("uTime", float(time))
+
+        half = 16
+        x0 = max(0, min(self.width, int(cx) - half))
+        y0 = max(0, min(self.height, int(cy) - half))
+        x1 = max(0, min(self.width, int(cx) + half))
+        y1 = max(0, min(self.height, int(cy) + half))
+        try:
+            GL.glDisable(GL.GL_DEPTH_TEST)
+            GL.glEnable(GL.GL_BLEND)
+            GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+            if x1 > x0 and y1 > y0:
+                GL.glEnable(GL.GL_SCISSOR_TEST)
+                GL.glScissor(x0, y0, x1 - x0, y1 - y0)
+            self.quad.draw()
+        finally:
+            if previous_scissor:
+                GL.glScissor(
+                    int(previous_box[0]),
+                    int(previous_box[1]),
+                    int(previous_box[2]),
+                    int(previous_box[3]),
+                )
+            else:
+                GL.glDisable(GL.GL_SCISSOR_TEST)
+            GL.glBlendFunc(previous_src, previous_dst)
+            if not previous_blend:
+                GL.glDisable(GL.GL_BLEND)
+            if previous_depth:
+                GL.glEnable(GL.GL_DEPTH_TEST)

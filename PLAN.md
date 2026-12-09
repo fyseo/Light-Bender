@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-10 (menu cursor shows in every UI mode)
+> **Last updated:** 2026-12-10 (menu cursor is the same SDF reticle as in play)
 
 ---
 
@@ -1032,3 +1032,11 @@ entries.
 - **Notes:** The composite shader still owns the in-play reticle; the overlay owns non-playing modes. Keep the two in sync (radius `6.5`, hover `+3.0`, width `~1.9`). `renderer.reticle_interact` is the shared hover state. `want_cursor_hidden = True` is intentional: the reticle is the only pointer. Expect shared-file hunks to be absorbed by whichever session commits `app.py` first; check `git grep` before assuming a change is missing.
 - **Validation:** `LIGHTBENDER_WINDOWED=1` post-composite `glReadPixels` at 1600x900 -> cursor patch `max_lum=183`, 73-88 bright px in title / paused / paused+settings; `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2611 edge_coverage=1.22% lit=54.1% black=45.9% ms_per_frame=10.58`; `python -m unittest discover -s tests -q` -> 13 passed; `compileall -q src/lightbender` clean.
 - **Next:** Live click-through of title -> intro -> pause -> settings -> chapters and the victory card to confirm cursor feel; blocked by nothing.
+
+### Handoff - D6 menu cursor shape - 2026-12-10
+- **Status:** complete (offscreen + real-frame readback verified; live click-through pending)
+- **Result:** The menu cursor now looks exactly like the in-play one. The low-poly `ui.ring`/`ui.circle` overlay triangles (which read as a chunky octagon) are gone; a dedicated SDF pass replays the composite reticle maths over the finished frame, so menus and gameplay share one anti-aliased 6.5 px ring + 1.9 px dot that grows on hover.
+- **Files / git:** `shaders/ui/cursor.frag` (new), `src/lightbender/render/renderer.py` (`sh_cursor`, hot-reload list, `draw_cursor`), `src/lightbender/app.py` (`_draw_ui_shapes` ring removed; `draw_cursor` called after the UI overlay, text and debug stats), `PLAN.md`. The `app.py` hunks were again absorbed by the concurrent D4 commit `44efea1`; this commit carries the shader and renderer side. `44efea1` alone briefly referenced `draw_cursor` before it existed, so this commit must not be dropped.
+- **Notes:** Keep `shaders/ui/cursor.frag` in sync with the `uReticle*` block in `shaders/core/composite.frag` (radius `6.5`, hover `+3.0`, dot `1.9`, hurt `-1.8`, alpha `0.55 + 0.30*interact`). `draw_cursor` uses `renderer.reticle` (framebuffer px, GL bottom-left origin), is scissored to a 32 px box around the pointer, and saves/restores blend, depth and scissor state. Menus keep `reticle_show = 0`, so there is never a double draw.
+- **Validation:** Hidden-context shader check `CURSOR_OK` (ring mean radius 6.52 px, 24-sector outer spread 1.98 px, hover radius 9.48 px, 112 anti-aliased edge pixels); real 1600x900 frames peak 115-117 with 80-84 anti-aliased pixels in title / paused / paused+settings / levels (screenshots in `%TEMP%\opencode\cursor_check2`); `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=10.66`; `python -m unittest discover -s tests -q` -> 13 passed; `compileall -q src/lightbender` clean.
+- **Next:** Live click-through of title -> intro -> pause -> settings -> chapters and the victory card; blocked by nothing.
