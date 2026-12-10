@@ -204,6 +204,9 @@ class App:
         self._block_slide_grace: float = 0.0
         self._hurt_sound_cooldown: float = 0.0
         self._exit_pulse_cooldown: float = 0.0
+        self._plate_was_active: dict[int, bool] = {}
+        self._switch_was_latched: dict[int, bool] = {}
+        self._switch_visual_tilt: dict[int, float] = {}
         self._room_names_cache: list[str] = self._load_sequence_names()
         self._tutorial_rotated: bool = False
         # Smooth veil fade transitions: (alpha, direction +1/-1, callback)
@@ -978,6 +981,9 @@ class App:
         self._block_slide_grace = 0.0
         self._hurt_sound_cooldown = 0.0
         self._exit_pulse_cooldown = 0.0
+        self._plate_was_active.clear()
+        self._switch_was_latched.clear()
+        self._switch_visual_tilt.clear()
         self._bolt_flash = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
@@ -1106,6 +1112,9 @@ class App:
         self._block_slide_grace = 0.0
         self._hurt_sound_cooldown = 0.0
         self._exit_pulse_cooldown = 0.0
+        self._plate_was_active.clear()
+        self._switch_was_latched.clear()
+        self._switch_visual_tilt.clear()
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
         self._idle_time = 0.0
@@ -1596,24 +1605,19 @@ class App:
         # Plate audio triggers (press/release)
         for signal in world.signals:
             if signal.type == "plate":
-                # Track previous state via a simple dict on the signal
-                if not hasattr(signal, "_was_active"):
-                    signal._was_active = False
+                was_active = self._plate_was_active.get(signal.id, False)
                 is_active = signal._state
-                if is_active and not signal._was_active:
+                if is_active != was_active:
                     self.audio.play("plate_click")
-                elif not is_active and signal._was_active:
-                    self.audio.play("plate_click")
-                signal._was_active = is_active
+                self._plate_was_active[signal.id] = is_active
 
         # Switch audio triggers (fires once on any latch or unlatch transition)
         for signal in world.signals:
             if signal.type == "switch":
-                if not hasattr(signal, "_was_latched"):
-                    signal._was_latched = signal._latched
-                if signal._latched != signal._was_latched:
+                was_latched = self._switch_was_latched.get(signal.id, signal._latched)
+                if signal._latched != was_latched:
                     self.audio.play("switch_thunk", 0.85)
-                signal._was_latched = signal._latched
+                self._switch_was_latched[signal.id] = signal._latched
 
         # --- visual updates for gates, plates, sensors, lamp housing ---
         # Gates: sink cleanly into floor when open, rise to gate.height * 0.5 when closed
@@ -1629,9 +1633,9 @@ class App:
         for signal in world.signals:
             if signal.type == "switch":
                 target_tilt = 0.52 if signal._state else -0.52
-                cur_tilt = getattr(signal, "_visual_tilt", target_tilt)
+                cur_tilt = self._switch_visual_tilt.get(signal.id, target_tilt)
                 cur_tilt += (target_tilt - cur_tilt) * min(1.0, dt * 12.0)
-                signal._visual_tilt = cur_tilt
+                self._switch_visual_tilt[signal.id] = cur_tilt
                 lever_inst = self.switch_instances[switch_idx]
                 lever_inst.model = (
                     glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, 0.22, signal.pos.z))
