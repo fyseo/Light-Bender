@@ -8,14 +8,9 @@
 
 ## Gameplay Demo (Level 3 — *The Lockworks*)
 
-<!--
-  HOW TO ADD YOUR VIDEO ON GITHUB:
-  1. Record a 30–60s MP4 playthrough of Level 3 (The Lockworks) (e.g. via OBS or Win+G).
-  2. Open README.md in GitHub's web editor and drag-and-drop the MP4 right below this comment
-     — GitHub automatically hosts it and renders an inline playable video player!
-  (Alternatively, commit a short clip at `docs/lockworks_demo.mp4` and link it here.)
--->
-*Gameplay recording of Level 3 (**The Lockworks**) — coming soon / replace this line by dragging your `.mp4` directly into GitHub's README editor for inline playback.*
+[![Level 3 — The Lockworks](docs/lockworks_demo.mp4)](docs/lockworks_demo.mp4)
+
+*Gameplay recording of Level 3 (**The Lockworks**) — click to play or [download](docs/lockworks_demo.mp4).*
 
 ---
 
@@ -42,24 +37,40 @@ In most stealth or puzzle games, light is decoration. In **Light-Bender**, **lig
 - Python **3.11+** (tested on Python 3.14)
 - OpenGL **3.3 Core** compatible GPU/driver
 
-### Quick Start (Windows PowerShell)
+### Option 1: Download Standalone Windows Demo (No Python Required)
+
+Download the latest release from **[GitHub Releases](https://github.com/fyseo/Light-Bender/releases/latest)**:
+- `Light-Bender-v0.1.0-win64.zip` — extract and double-click **`Light-Bender.exe`**
+- Or download `Light-Bender.exe` directly
+
+No Python, no dependencies, no installation—just run and play.
+
+### Option 2: Run from Source
+
+#### Windows PowerShell
 
 ```powershell
+git clone https://github.com/fyseo/Light-Bender.git
+cd Light-Bender
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-### Quick Start (macOS / Linux)
+#### macOS / Linux
 
 ```bash
+git clone https://github.com/fyseo/Light-Bender.git
+cd Light-Bender
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -r requirements.txt
 python3 main.py
 ```
 
+> **Already cloned?** Run `git pull` inside the repo before the steps above to get the latest changes.
+>
 > **Windowed launch for testing/recording:** set `LIGHTBENDER_WINDOWED=1` before running `python main.py`. Display and audio settings are saved to your OS config directory (e.g. `%APPDATA%\Light-Bender\settings.json` on Windows), never inside the repository.
 
 ---
