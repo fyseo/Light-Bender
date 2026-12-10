@@ -69,9 +69,9 @@ ROOM_SEQUENCE: tuple[str, ...] = (
 )
 ROOM_CARD_SECONDS = 2.0
 
-# Dev flag: unlock all rooms in the sequence immediately (for testing).
-# Set to False for normal progression.
-DEV_UNLOCK_ALL_ROOMS = True
+# Dev flag: unlock all rooms in the sequence immediately at startup.
+# Default False for normal progression; toggle live anytime in debug mode (F2 -> U).
+DEV_UNLOCK_ALL_ROOMS = False
 
 # --- Player -----------------------------------------------------------------
 MOVE_SPEED = 5.4

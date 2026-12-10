@@ -195,8 +195,14 @@ class App:
         self._settings_drag: bool = False
         self._bar_hover: str = ""
         self._monitor = primary_monitor()
-        self._unlocked_rooms: int = len(config.ROOM_SEQUENCE) if config.DEV_UNLOCK_ALL_ROOMS else 1
+        self._dev_unlock_all: bool = bool(config.DEV_UNLOCK_ALL_ROOMS)
+        self._earned_unlocked_rooms: int = 1
+        self._unlocked_rooms: int = len(config.ROOM_SEQUENCE) if self._dev_unlock_all else 1
         self._completed_rooms: set[int] = set()
+        self._block_was_moving: bool = False
+        self._block_slide_grace: float = 0.0
+        self._hurt_sound_cooldown: float = 0.0
+        self._exit_pulse_cooldown: float = 0.0
         self._room_names_cache: list[str] = self._load_sequence_names()
         self._tutorial_rotated: bool = False
         # Smooth veil fade transitions: (alpha, direction +1/-1, callback)
@@ -478,6 +484,8 @@ class App:
         self._bar_hover = ""
         self.camera.reveal_lift = 0.0
         self.renderer.screen_warn = 0.0
+        self.audio.stop_ambience()
+        self.audio.switch_music(0)
 
     def _open_pause(self) -> None:
         """Open the top pause bar from play, the chapter menu, or the title."""
@@ -835,14 +843,20 @@ class App:
 
         if self.input.pressed(glfw.KEY_UP):
             self._settings_row = (self._settings_row - 1) % len(rows)
+            self.audio.play("ui_navigate")
         if self.input.pressed(glfw.KEY_DOWN):
             self._settings_row = (self._settings_row + 1) % len(rows)
+            self.audio.play("ui_navigate")
         row_id = rows[self._settings_row]
         if self.input.pressed(glfw.KEY_LEFT):
             self._settings_adjust(row_id, -1)
+            self.audio.play("ui_confirm")
         if self.input.pressed(glfw.KEY_RIGHT):
             self._settings_adjust(row_id, 1)
+            self.audio.play("ui_confirm")
         if self.input.pressed(glfw.KEY_ENTER) or self.input.pressed(glfw.KEY_SPACE):
+            if row_id != "back":
+                self.audio.play("ui_confirm")
             self._settings_activate(row_id)
 
         if not clicked:
@@ -856,32 +870,39 @@ class App:
             self._settings_row = rows.index("volume")
             self._settings_drag = True
             self._set_volume_from_pointer(mx, layout)
+            self.audio.play("ui_navigate")
             return
         if kind in ("mute", "vsync"):
             self._settings_row = rows.index(kind)
             self._settings_adjust(kind, 1)
+            self.audio.play("ui_confirm")
             return
         if kind == "mode" and isinstance(value, str):
             self._settings_row = rows.index("mode")
             if value != self.settings.display_mode:
                 self.settings.display_mode = value
                 self._apply_settings_display()
+                self.audio.play("ui_confirm")
             return
         if kind == "resolution_prev":
             self._settings_row = rows.index("resolution")
             self._cycle_resolution(-1)
+            self.audio.play("ui_confirm")
             return
         if kind == "resolution_next":
             self._settings_row = rows.index("resolution")
             self._cycle_resolution(1)
+            self.audio.play("ui_confirm")
             return
         if kind == "refresh_prev" and layout.get("refresh_controllable", False):
             self._settings_row = rows.index("refresh")
             self._cycle_refresh(-1)
+            self.audio.play("ui_confirm")
             return
         if kind == "refresh_next" and layout.get("refresh_controllable", False):
             self._settings_row = rows.index("refresh")
             self._cycle_refresh(1)
+            self.audio.play("ui_confirm")
             return
         if kind == "row" and isinstance(value, str):
             if value in rows:
@@ -891,9 +912,11 @@ class App:
                 return
             if value in ("mute", "vsync", "mode", "resolution", "refresh"):
                 self._settings_adjust(value, 1)
+                self.audio.play("ui_confirm")
             elif value == "volume":
                 self._settings_drag = True
                 self._set_volume_from_pointer(mx, layout)
+                self.audio.play("ui_navigate")
 
     def _set_volume_from_pointer(self, mx: float, layout: dict) -> None:
         x0, _, x1, _ = layout["volume"]
@@ -914,6 +937,10 @@ class App:
         self.world = World(self.room)
         self._grabbing = False
         self._aiming_lamp = False
+        self._block_was_moving = False
+        self._block_slide_grace = 0.0
+        self._hurt_sound_cooldown = 0.0
+        self._exit_pulse_cooldown = 0.0
         self._bolt_flash = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
@@ -942,7 +969,10 @@ class App:
         self._completed_rooms.add(self.room_index)
         next_index = self.room_index + 1
         if next_index < len(config.ROOM_SEQUENCE):
-            self._unlocked_rooms = max(self._unlocked_rooms, next_index + 1)
+            self._earned_unlocked_rooms = max(self._earned_unlocked_rooms, next_index + 1)
+            self._unlocked_rooms = (
+                len(config.ROOM_SEQUENCE) if self._dev_unlock_all else self._earned_unlocked_rooms
+            )
             self.audio.on_room_transition()
             # Switch to title/levels menu music
             self.audio.switch_music(0)
@@ -968,6 +998,8 @@ class App:
         self._grabbing = False
         self.camera.reveal_lift = 0.0
         self.renderer.screen_warn = 0.0
+        self.audio.stop_ambience()
+        self.audio.switch_music(0)
         if self.state.state is not GameState.PLAYING:
             self.state.transition(GameState.PLAYING)
 
@@ -977,7 +1009,10 @@ class App:
         if next_index >= len(config.ROOM_SEQUENCE):
             print("[room] already at the last room")
             return
-        self._unlocked_rooms = max(self._unlocked_rooms, next_index + 1)
+        self._earned_unlocked_rooms = max(self._earned_unlocked_rooms, next_index + 1)
+        self._unlocked_rooms = (
+            len(config.ROOM_SEQUENCE) if self._dev_unlock_all else self._earned_unlocked_rooms
+        )
         self._load_room(next_index)
         self.audio.on_room_transition()
         self._ui_mode = "playing"
@@ -1009,16 +1044,31 @@ class App:
         self.renderer.player_danger = danger
         return fraction, danger
 
+    def _is_exit_lit(self) -> bool:
+        """Return True if light is currently falling on the room exit."""
+        ex = self.room.exit
+        if self.world.is_lit_at(ex.x, ex.z):
+            return True
+        offset = ex.radius * 0.65
+        for dx, dz in ((offset, 0.0), (-offset, 0.0), (0.0, offset), (0.0, -offset)):
+            if self.world.is_lit_at(ex.x + dx, ex.z + dz):
+                return True
+        return False
+
     # -- simulation ----------------------------------------------------------
     def _restart(self, keep_state: bool = False) -> None:
-        # Stop any playing death sound before restarting
-        self.audio.stop_all()
+        # Stop active SFX (death/bleach/block_slide) while keeping room ambience & music alive
+        self.audio.stop_sfx()
         # Rebuild from immutable room data so bleachout and manual restart both
         # clear block placement, lamp timers, bolts, held state, and cooldowns.
         self.world = World(self.room)
         self.world.player.meter.reset(config.EXPOSURE_RESPAWN)
         self._grabbing = False
         self._aiming_lamp = False
+        self._block_was_moving = False
+        self._block_slide_grace = 0.0
+        self._hurt_sound_cooldown = 0.0
+        self._exit_pulse_cooldown = 0.0
         self._dash_fizzle_flash = 0.0
         self._dash_trail.clear()
         self._idle_time = 0.0
@@ -1037,7 +1087,7 @@ class App:
     def _bleach(self) -> None:
         if self.state.state is not GameState.PLAYING:
             return
-        self.audio.play("hurt")
+        self.audio.stop_sound("block_slide")
         self.audio.play("bleach")
         self.audio.duck_ambient()
         self.state.transition(GameState.DEAD)
@@ -1056,6 +1106,16 @@ class App:
         if self.state.state is not GameState.VICTORY:
             self.room_card_time_left = max(0.0, self.room_card_time_left - dt)
 
+        if self.input.pressed(glfw.KEY_F2):
+            self.debug = not self.debug
+            print(f"[debug] overlay {'on' if self.debug else 'off'} (press U while debug is on to toggle unlock-all rooms)")
+        if self.debug and self.input.pressed(glfw.KEY_U):
+            self._dev_unlock_all = not self._dev_unlock_all
+            self._unlocked_rooms = (
+                len(config.ROOM_SEQUENCE) if self._dev_unlock_all else self._earned_unlocked_rooms
+            )
+            self.audio.play("ui_confirm")
+            print(f"[debug] unlock all rooms {'on' if self._dev_unlock_all else 'off'} ({self._unlocked_rooms}/{len(config.ROOM_SEQUENCE)})")
         if self.input.pressed(glfw.KEY_G):
             self.god_mode = not self.god_mode
             print(f"[debug] god mode {'on' if self.god_mode else 'off'}")
@@ -1165,6 +1225,7 @@ class App:
             self.renderer.ui_prompt_pulse = (1.0 - self._fade_alpha) * prompt_in
             self.renderer.ui_prompt_y = height * 0.36
             if (clicked or confirm_key) and self._fade_dir == 0:
+                self.audio.play("ui_confirm")
                 # No fade-to-black: the title is already a clean slate, so the
                 # click starts the crane-down reveal directly.
                 self._enter_level_intro(self._continue_index())
@@ -1210,6 +1271,8 @@ class App:
                 if (
                     (clicked or confirm_key) and self._intro_elapsed >= 0.35
                 ) or hold >= config.INTRO_AUTO_ADVANCE:
+                    if clicked or confirm_key:
+                        self.audio.play("ui_confirm")
                     self._intro_fade_out = 1.0
             self.input.end_frame()
             return
@@ -1247,11 +1310,14 @@ class App:
                 self.renderer.reticle_interact = 0.75 if over_button else 0.0
                 if clicked:
                     if self._inside(mx, my, yes):
+                        self.audio.play("ui_confirm")
                         # From any menu: quit the game
                         glfw.set_window_should_close(self.window, True)
                     elif self._inside(mx, my, no):
+                        self.audio.play("ui_cancel")
                         self._quit_confirm = False
                     else:
+                        self.audio.play("ui_cancel")
                         self._quit_confirm = False
                 self.input.end_frame()
                 return
@@ -1275,6 +1341,7 @@ class App:
                 if self._bar_hover == "close":
                     self._resume_pause()
                 elif self._bar_hover == "restart":
+                    self.audio.play("ui_confirm")
                     self._restart()
                     self._ui_mode = "playing"
                 elif self._bar_hover == "settings":
@@ -1311,12 +1378,14 @@ class App:
                     if idx < self._unlocked_rooms:
                         self.renderer.reticle_interact = 0.85
                         if clicked and self._fade_dir == 0:
+                            self.audio.play("ui_confirm")
                             target_idx = idx
                             self._start_transition(lambda i=target_idx: self._enter_level_intro(i))
             # Subtle bottom TITLE link
             if abs(mx - width * 0.5) <= 80.0 and abs(my - 74.0) <= 24.0:
                 self.renderer.reticle_interact = 0.65
                 if clicked and self._fade_dir == 0:
+                    self.audio.play("ui_cancel")
                     self._start_transition(self._open_title)
             self.input.end_frame()
             return
@@ -1396,19 +1465,18 @@ class App:
                 self._bolt_flash = 0.6
 
         if self.input.pressed(glfw.KEY_E):
-            toggled = try_toggle_switch(world)
-            if toggled is not None:
-                self.audio.play("switch_thunk")
+            try_toggle_switch(world)
 
         if self.input.mouse_pressed(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
             # Try toggling a nearby switch first, then grabbing a block, then an aimable lamp
             if try_toggle_switch(world, aim) is not None:
                 self._grabbing = False
                 self._aiming_lamp = False
-                self.audio.play("switch_thunk")
             elif try_grab(world, aim) is not None:
                 self._grabbing = True
                 self._aiming_lamp = False
+                self._block_was_moving = False
+                self._block_slide_grace = 0.0
                 self.audio.play("grab")
             elif try_grab_lamp(world, aim) is not None:
                 self._grabbing = False
@@ -1417,22 +1485,31 @@ class App:
 
         if self._grabbing:
             if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
-                # Check if block is actually moving before playing slide sound
                 held_id = world.player.held
-                block = world.blocks[held_id] if held_id is not None and held_id < len(world.blocks) else None
-                was_moving = getattr(self, '_block_was_moving', False)
-                is_moving = block is not None and (abs(block.velocity.x) > 0.05 or abs(block.velocity.z) > 0.05)
-                self._block_was_moving = is_moving
+                block = next((b for b in world.blocks if b.id == held_id), None) if held_id is not None else None
+                prev_pos = (float(block.pos.x), float(block.pos.z)) if block is not None else None
 
                 update_grab(world, aim, dt)
-                # Play block slide sound only when actually moving
-                if is_moving and not was_moving:
-                    self.audio.play("block_slide", 0.3)
-                elif was_moving and not is_moving:
-                    self.audio.stop_sound("block_slide")
+
+                moved = False
+                if block is not None and prev_pos is not None:
+                    moved = math.hypot(float(block.pos.x) - prev_pos[0], float(block.pos.z) - prev_pos[1]) > 1e-3
+
+                if moved:
+                    self._block_slide_grace = 0.14
+                    if not self._block_was_moving:
+                        self.audio.play("block_slide", 0.38, looping=True)
+                        self._block_was_moving = True
+                elif self._block_was_moving:
+                    self._block_slide_grace -= dt
+                    if self._block_slide_grace <= 0.0:
+                        self.audio.stop_sound("block_slide")
+                        self._block_was_moving = False
             else:
                 release_grab(world)
                 self._grabbing = False
+                self._block_was_moving = False
+                self._block_slide_grace = 0.0
                 self.audio.stop_sound("block_slide")
 
         if self._aiming_lamp:
@@ -1447,7 +1524,7 @@ class App:
         if notches:
             if self._grabbing:
                 if try_rotate(world, notches):
-                    self.audio.play("block_slide", 0.25)  # Use block_slide for rotation too
+                    self.audio.play("rotate", 0.55)
                     self._tutorial_rotated = True
             elif self._aiming_lamp:
                 if try_aim_lamp(world, notches):
@@ -1488,13 +1565,13 @@ class App:
                     self.audio.play("plate_click")
                 signal._was_active = is_active
 
-        # Switch audio triggers (latch toggle)
+        # Switch audio triggers (fires once on any latch or unlatch transition)
         for signal in world.signals:
-            if signal.type == "switch" and signal.mode == "latch":
+            if signal.type == "switch":
                 if not hasattr(signal, "_was_latched"):
                     signal._was_latched = signal._latched
-                if signal._latched and not signal._was_latched:
-                    self.audio.play("switch_thunk")
+                if signal._latched != signal._was_latched:
+                    self.audio.play("switch_thunk", 0.85)
                 signal._was_latched = signal._latched
 
         # --- visual updates for gates, plates, sensors, lamp housing ---
@@ -1576,6 +1653,16 @@ class App:
         # Update audio exposure fraction for low-pass filter
         self.audio.set_exposure(fraction)
 
+        # Active burning feedback while standing in light
+        self._hurt_sound_cooldown = max(0.0, self._hurt_sound_cooldown - dt)
+        if lit and not self.god_mode and fraction < 0.99 and self.state.state is GameState.PLAYING:
+            if self._hurt_sound_cooldown <= 0.0:
+                hurt_vol = 0.35 + 0.35 * danger
+                self.audio.play("hurt", hurt_vol)
+                self._hurt_sound_cooldown = max(0.32, 0.60 - 0.25 * danger)
+        else:
+            self._hurt_sound_cooldown = min(self._hurt_sound_cooldown, 0.08)
+
         # The hood follows the player's aim direction.
         if aim is not None and math.hypot(aim[0] - player.pos.x, aim[1] - player.pos.z) > 0.2:
             self._aim_facing = math.atan2(aim[0] - player.pos.x, aim[1] - player.pos.z)
@@ -1625,21 +1712,22 @@ class App:
         # N takes precedence over reaching an exit in the same frame so one
         # input/update can never advance two rooms. The fade guard stops the
         # exit from re-firing every frame while the player still stands on it.
-        if world.at_exit() and not lit and self._fade_dir == 0:
+        exit_lit = self._is_exit_lit()
+        if world.at_exit() and not lit and not exit_lit and self._fade_dir == 0:
             self.audio.play("exit")
             self._advance_room()
 
-        # Subtle exit pulse when near exit (guides player)
-        if not lit and self._fade_dir == 0:
+        # Subtle exit pulse when near an unlit (active) exit (fires once every 4.0s)
+        self._exit_pulse_cooldown = max(0.0, self._exit_pulse_cooldown - dt)
+        if not lit and not exit_lit and self._fade_dir == 0:
             player = self.world.player
             exit_x, exit_z = self.room.exit.x, self.room.exit.z
             dist = math.hypot(player.pos.x - exit_x, player.pos.z - exit_z)
-            if dist < 6.0 and int(self.time * 2) % 2 == 0:
-                self.audio.play("exit_pulse", 0.15)
+            if dist < 6.0 and self._exit_pulse_cooldown <= 0.0:
+                self.audio.play("exit_pulse", 0.22)
+                self._exit_pulse_cooldown = 4.0
 
         # --- meta keys ------------------------------------------------------
-        if self.input.pressed(glfw.KEY_F2):
-            self.debug = not self.debug
         if self.input.pressed(glfw.KEY_F3):
             self.renderer.sense_enabled = not self.renderer.sense_enabled
             print(
@@ -1717,14 +1805,24 @@ class App:
         # as an unlit player closes in, then flares once on entry so the cut
         # reads during the fade out.
         exit = self.room.exit
-        exit_dist = math.hypot(player.pos.x - exit.x, player.pos.z - exit.z)
-        enter = 1.0 if (exit_dist <= exit.radius and not self._player_lit) else 0.0
-        reach = 0.0
-        if not self._player_lit:
-            reach = max(0.0, 1.0 - max(0.0, exit_dist - exit.radius) / 3.0)
-            reach = reach * reach * (3.0 - 2.0 * reach)
-        breath = 0.78 + 0.22 * math.sin(self.time * 2.4)
-        self.exit_disc.emissive = (0.15 * reach + 0.50 * enter) * breath
+        exit_lit = self._is_exit_lit()
+        if exit_lit:
+            # Dimmed light-orange ring signals the finish is sealed while light falls on it
+            dimmed_orange = (0.85, 0.50, 0.24)
+            self.exit_disc.color = dimmed_orange
+            self.exit_disc.rim = dimmed_orange
+            self.exit_disc.emissive = 0.06
+        else:
+            self.exit_disc.color = ASH_SILVER
+            self.exit_disc.rim = ASH_SILVER
+            exit_dist = math.hypot(player.pos.x - exit.x, player.pos.z - exit.z)
+            enter = 1.0 if (exit_dist <= exit.radius and not self._player_lit) else 0.0
+            reach = 0.0
+            if not self._player_lit:
+                reach = max(0.0, 1.0 - max(0.0, exit_dist - exit.radius) / 3.0)
+                reach = reach * reach * (3.0 - 2.0 * reach)
+            breath = 0.78 + 0.22 * math.sin(self.time * 2.4)
+            self.exit_disc.emissive = (0.15 * reach + 0.50 * enter) * breath
 
     def render(self, alpha: float) -> None:
         now = time.perf_counter()
