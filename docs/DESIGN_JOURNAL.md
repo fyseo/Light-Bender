@@ -222,3 +222,44 @@
 | 7 | Integration, dev-unlock, live test | Low |
 
 **Next:** Phase 1 — implement the schema, parsing, and loud validation in `src/lightbender/game/level.py` and `docs/LEVEL_FORMAT.md`. Then a tiny lab room to prove the data loads.
+
+---
+## 14. App icon — "beam-cut grid" (2026-12-10)
+
+**The mark:** a warm amber lamp cone on a near-black rounded tile, a black
+lighthouse cut straight out of the cone, and the 45° floor grid visible only
+inside the light. Three shapes, no text, no ring, no badge.
+
+**Why this and not a lighthouse glyph:** the game is not "look at the
+lighthouse", it is "the light is the hazard and you are the absence in it". A
+white tower with a beam says *beacon*; a black tower standing in a warm cone
+says *shadow inside light*. The tower is a hole in the lamp, which is the
+game's thesis in one silhouette.
+
+**Why the grid:** the floor grid already exists as a shader mode and it only
+exists where light falls. Using it as the icon's texture (D's language) ties the
+mark to the renderer instead of decorating it. It is drawn at a fixed absolute
+width, so it averages away below ~48 px and never muddies the 16 px read.
+
+**Value structure:** bright only. A near-black version reads as an empty
+rounded square on a dark Windows 11 taskbar and disappears in the store grid.
+The amber cone is the silhouette; the tower is the notch inside it. A quiet
+treatment remains possible later as an in-game title/pause emblem, using the
+same geometry with the values flipped.
+
+**Spec:** all geometry lives in `src/lightbender/engine/icon.py` as normalised
+0..1 coordinates on a 512-design-unit tile (cone apex behind the lantern,
+tapered tower, lantern block, lit slit, 45° grid at `GRID_STEP`/`GRID_HALF`,
+tile radius `88/512`). Colours are the material roles: field `#05070B`, amber
+ramp `#FFBB74 → #744620`.
+
+**Surfaces:** runtime window icon (`glfw.set_window_icon`, sizes 16/24/32/48/64),
+generated PNGs and a 7-entry `.ico` via `tools/make_icon.py` into `build/icon/`
+(gitignored — regenerate, do not commit), and any future store capsule that
+composites the 1024 PNG.
+
+**Rejected:** keyhole/halo/diamond-plinth/diamond-lantern blends (lost the
+lighthouse), the base ring (reads as a bubble, gone at 16 px), a white
+lighthouse tower with a beam (reads as "beacon", contradicts the hazard), and
+the refraction mark (best pure logo, but advertises a mechanic the game does not
+have).

@@ -461,8 +461,19 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   trail glow. Preserve bolt speed, cost, targeting, collision, lamp shatter and
   impact behavior.
 - **Palette roles:** obsidian/ash = player; violet = movable blocks; amber =
-  lamps; slate = architecture; cyan-white = exit. Enforce these roles in new
-  content.
+  lamps; slate = architecture; the exit is a void cut with a worn ash inlay
+  (no cyan anywhere — cyan was dropped as a brand role on 2026-12-09). Enforce
+  these roles in new content.
+- **App icon (locked 2026-12-10 — "beam-cut grid"):** the icon is the thesis in
+  three shapes: a warm amber lamp cone on an obsidian tile, a black lighthouse
+  cut out of that cone, and the 45° floor grid surviving only where the light
+  reaches it. One normalised spec in `src/lightbender/engine/icon.py` draws every
+  surface (window icon at runtime, PNG exports, multi-size `.ico`), so the mark
+  cannot drift between the taskbar and the store art. No quiet/near-black
+  variant: on a dark Windows 11 taskbar a near-black mark disappears, so the
+  amber cone carries the silhouette and the tower is the dark notch inside it.
+  `tools/make_icon.py` writes `build/icon/*.png` + `build/icon/lightbender.ico`
+  for an exe or store capsule; nothing is loaded from disk at runtime (B.14).
 - **Shadow-sense:** cosmetic proximity lift on non-floor geometry only; never
   feeds `is_lit()`. Soft quadratic falloff, radius tuned in the 5.0–5.5 u range,
   low strength. `F3` toggles it.
@@ -503,6 +514,13 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   only. Not scheduled; build after the room layouts are locked.
 
 ### Decision log
+
+- **2026-12-10:** user chose the **T1 "beam-cut grid"** icon: A's bright cone and
+  black tower, with D's floor grid used only as texture *inside* the beam. The
+  rejected blends (keyhole, halo, diamond-plinth, diamond-lantern, base ring) all
+  either lost the lighthouse or vanished at 16 px; T1 keeps A's exact silhouette
+  at 16 px and adds D's language only above ~48 px, where the grid survives
+  downsampling. Bright only — the quiet pair stays an emblem idea, unscheduled.
 
 - **2026-12-10:** user chose to move the exposure arc from the player to the
   cursor and to keep the body visible when crossing lit edges. Preserve
@@ -1052,3 +1070,18 @@ entries.
 - **Notes:** The disc is flush (top at `0.008`) and deliberately below the player's cloak rings (`0.011`) so the cloak stays visible while standing on the threshold. `Instance.aux` is the hole radius; `uInstancePos` is the model translation and is generic. The trigger is unchanged: the player's point must be unlit (`is_lit_at`), so a half-lit disc still works from its dark side. The strict "whole disc must be dim" rule stays unscheduled - Room 1's exit centre is currently lit, so it would need level work and a validator route first. At rest in a pitch-dark room the inlay is nearly invisible beyond ~3 u; the existing 2 Hz `exit_pulse` (< 6 u) carries discovery, and beams/fog reveal the cut from across a lit room.
 - **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=9.07`; `python -m unittest discover -s tests -q` -> 13 passed; `compileall -q src/lightbender` clean. Captures (1600x900, `%TEMP%\opencode\exit_new`): `seam_far` (dark room, 4.5 u: faint inlay), `seam_near` (1.9 u: worn ring, no beacon), `seam_entry` (standing on it: cloak visible, rim flare), `awakening_lit` (black cut in a lit floor with a glinting rim).
 - **Next:** Live look at the Room 1 and Room 2 exits. Tune `0.15` (proximity lift), `0.38` (lamp response) or `2.0` (sense multiplier) in `geometry.frag` if the inlay reads too subtle or too loud; blocked by nothing.
+
+### Handoff - D6 icon: the beam-cut grid mark - 2026-12-10
+- **Status:** complete (HWND icon read back pixel-exact; live desktop/taskbar look pending)
+- **Result:** The game finally has an icon. After ten concept renders and two accent rounds, the user picked **T1**: the warm lamp cone and black lighthouse tower of concept A with the 45-degree floor grid from concept D used as texture **inside the beam only**. It ships as one normalised spec (`src/lightbender/engine/icon.py`) that draws the live window icon, the exported PNG ladder and a 7-size `.ico`, so the taskbar mark and any store art cannot drift apart.
+- **Files / git:** `src/lightbender/engine/icon.py` (new: numpy rasteriser, PNG writer, hand-written ICO writer), `src/lightbender/engine/window.py` (`_apply_window_icon` after window creation), `tools/make_icon.py` (new exporter), `tests/test_icon.py` (new, 9 headless tests), `PLAN.md` §6d + this entry, `docs/DESIGN_JOURNAL.md` §14. Committed with this entry.
+- **Notes:**
+  - Bright only by decision. A near-black value structure vanishes on a dark Windows 11 taskbar; the amber cone is the silhouette and the tower is the dark notch inside it. The quiet treatment stays an unscheduled emblem idea, not a second icon.
+  - Geometry is normalised on a 512-design-unit tile (`CONE`, `TOWER`, `LANTERN`, `SLIT`, `TILE_RADIUS`, `GRID_STEP`, `GRID_HALF`). Change the mark only here.
+  - The grid is drawn at a fixed absolute width, so `_grid()` returns an empty mask below ~43 px and the 16/24/32 px reads stay clean; it appears from 48 px up as a faint texture. That is the intended behaviour, not a bug.
+  - `window_images()` feeds pyglfw's `(w, h, pixels)` path directly (nested lists, top-left row order per the GLFW docs). Call `glfw.set_window_icon(window, len(images), images)` — passing a count that does not match the list makes GLFW reject the icon with `Invalid image dimensions`.
+  - `tools/make_icon.py` writes to `build/icon/` (gitignored): regenerate, never commit the exports. Nothing is loaded from disk at runtime (B.14).
+  - The stale §6d palette line "cyan-white = exit" is gone; cyan is no longer a brand role after the exit-threshold rework.
+- **Validation:** `python -m lightbender.engine.icon` -> `ICON_TEST_OK size=32 opaque=1012 warm_delta=139`; `python -m unittest discover -s tests -q` -> 22 passed (9 new); `compileall -q src/lightbender` clean; `main.py --selftest` -> `SELFTEST_OK frames=120 scene_mean=0.2611 edge_coverage=1.22% lit=54.1% black=45.9% ms_per_frame=14.37`; Win32 readback of `WM_GETICON`/`ICON_BIG` -> 32x32 bitmap identical to `render_icon(32)` (transparent `(0,0)` corner, opaque field at `(2,16)`, black `(0,0,0)` tower base at `(28,16)`), so the row order is right; `tools/make_icon.py` -> 9 PNGs + `lightbender.ico` (7 entries, 14519 B) and Pillow opens all seven sizes; comparison sheet `captures/icon_concepts/sheet_impl_vs_ref.png` matches the approved concept at 512/256/128/64/48/32/24/16.
+- **Next:** User looks at the taskbar, titlebar and alt-tab on their own machine; then the `.ico` is already ready for whatever packaging step comes next. Blocked by nothing.
+- **Note for the next session:** `main.py --selftest` prints a pre-existing `GLFWError: (65537) The GLFW library is not initialized` warning before `[window] OpenGL:`; it reproduces on `HEAD` without this change and is unrelated to the icon.

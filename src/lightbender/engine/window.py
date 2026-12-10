@@ -11,6 +11,7 @@ import glfw
 from OpenGL import GL
 
 from lightbender import config
+from lightbender.engine.icon import window_images
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,19 @@ class VideoMode:
 
 def _on_resize(window, width: int, height: int) -> None:
     GL.glViewport(0, 0, width, height)
+
+
+def _apply_window_icon(window) -> None:
+    """Tag the window with the procedural app icon.
+
+    The icon is cosmetic: a driver that refuses it must not stop the game, but
+    the failure is reported rather than swallowed (RULES 34).
+    """
+    try:
+        images = window_images()
+        glfw.set_window_icon(window, len(images), images)
+    except Exception as error:  # noqa: BLE001 - the window is still usable
+        print(f"[window] could not set the app icon: {error}")
 
 
 def create_window(
@@ -57,6 +71,7 @@ def create_window(
     glfw.make_context_current(window)
     glfw.swap_interval(1)  # vsync
     glfw.set_framebuffer_size_callback(window, _on_resize)
+    _apply_window_icon(window)
 
     version = GL.glGetString(GL.GL_VERSION).decode("utf-8", errors="replace")
     print(f"[window] OpenGL: {version}")
