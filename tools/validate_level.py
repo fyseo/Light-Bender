@@ -21,11 +21,16 @@ from lightbender.game.collision import (  # noqa: E402
 )
 from lightbender.game.level import load_room  # noqa: E402
 from lightbender.game.verbs import (  # noqa: E402
+    release_grab,
+    release_lamp,
     step_player,
+    try_aim_lamp,
     try_bolt,
     try_dash,
     try_grab,
+    try_grab_lamp,
     try_rotate,
+    try_toggle_switch,
     update_bolts,
     update_grab,
 )
@@ -243,6 +248,7 @@ def _fire_at_lamp(world: World, lamp_index: int = 0) -> bool:
 
 
 def _tick(world: World) -> None:
+    world.update_signals_and_gates(FRAME)
     for lamp in world.lamps:
         lamp.update(FRAME, world)
 
@@ -536,6 +542,73 @@ def validate_room_file(path: Path) -> tuple[list[str], list[str]]:
             )
             errors.append(
                 "Room 5 has no reproducible combined prism/bolt/dash doorway route"
+            )
+
+    if path.name == "lockworks.json":
+        if direct is not None or dash_route is not None:
+            errors.append("Lockworks has a no-action walking/dash bypass")
+        # Zone 0: switch s0 opens G0
+        trial = World(room)
+        g0, g1, g2, g3, g4 = trial.gates
+        sig_states = lambda w: {s.spec_id: s._state for s in w.signals}
+        if g0.is_open(sig_states(trial)):
+            errors.append("Lockworks G0 must start closed")
+        if not g1.is_open(sig_states(trial)):
+            errors.append("Lockworks G1 must start open")
+        if g2.is_open(sig_states(trial)) or g3.is_open(sig_states(trial)) or g4.is_open(sig_states(trial)):
+            errors.append("Lockworks G2/G3/G4 must start closed")
+        trial.player.pos.x, trial.player.pos.z = (-15.0, -10.0)
+        if try_toggle_switch(trial) is None:
+            errors.append("Lockworks switch s0 could not be toggled")
+        trial.update_signals_and_gates(FRAME)
+        if not g0.is_open(sig_states(trial)):
+            errors.append("Lockworks G0 did not open after s0 toggle")
+        # Zone A: B0 rotated to 0 deg at (-7, -7) creates dark path to G1
+        trial.blocks[0].angle = 0.0
+        trial.blocks[0].pos.x, trial.blocks[0].pos.z = (-7.0, -7.0)
+        trial.blocks[0].cell = (-7, -7)
+        trial.update_signals_and_gates(FRAME)
+        if _route(trial, start, (-1.0, -5.0)) is None:
+            errors.append("Lockworks Zone A solved plank does not reach G1 in shadow")
+        # Zone B: B1 on p1 + shatter L3 opens G2 and clears corridor within timer
+        trial.blocks[1].pos.x, trial.blocks[1].pos.z = (2.0, -11.0)
+        trial.blocks[1].cell = (2, -11)
+        trial.update_signals_and_gates(FRAME)
+        if not g2.is_open(sig_states(trial)):
+            errors.append("Lockworks G2 did not open when B1 weighted p1")
+        trial.player.pos.x, trial.player.pos.z = (3.0, -12.5)
+        if not _fire_at_lamp(trial, 2):
+            errors.append("Lockworks L3 could not be shattered from dark alcove")
+        zone_b_route = _route(trial, (3.0, -12.5), (9.0, 0.0))
+        if zone_b_route is None or zone_b_route[1] / config.MOVE_SPEED > 4.0:
+            errors.append("Lockworks Zone B timed run failed")
+        # Zone C: L4 armored (bolt must fail), aiming L4 darkens r1 and opens G3
+        trial.player.pos.x, trial.player.pos.z = (11.2, -10.0)
+        if _fire_at_lamp(trial, 3):
+            errors.append("Lockworks L4 was shattered (must be armored)")
+        if try_grab_lamp(trial, (12.5, -10.0)) is None:
+            errors.append("Lockworks L4 not grabbable from dark stand")
+        else:
+            try_aim_lamp(trial, -3)  # -45 deg away from r1 and G3
+            release_lamp(trial)
+        trial.update_signals_and_gates(FRAME)
+        if not g3.is_open(sig_states(trial)):
+            errors.append("Lockworks G3 did not open after aiming L4 away from r1")
+        # Zone D: B2 shadows r2 + player on p2 opens G4; dash=False fails, dash=True passes
+        trial.blocks[2].pos.x, trial.blocks[2].pos.z = (19.0, 0.0)
+        trial.blocks[2].cell = (19, 0)
+        trial.player.pos.x, trial.player.pos.z = (19.5, 11.0)
+        trial.update_signals_and_gates(FRAME)
+        if not g4.is_open(sig_states(trial)):
+            errors.append("Lockworks G4 did not open with B2 on r2 and player on p2")
+        if _route(trial, (19.5, 11.0), goal, dash=False) is not None:
+            errors.append("Lockworks Zone D has a no-dash bypass across L5")
+        zone_d_dash = _route(trial, (19.5, 11.0), goal, dash=True)
+        if zone_d_dash is None:
+            errors.append("Lockworks Zone D dash route to exit failed")
+        else:
+            evidence.append(
+                f"lockworks zones 0-D solved; Zone D dash route={zone_d_dash[1]:.1f}u"
             )
 
     return errors, evidence

@@ -163,13 +163,13 @@ class Lamp(Entity):
 
         facing_x, facing_z = base_x, base_z
 
-        # Apply aim offset for aimable lamps
+        # Apply aim offset for aimable lamps (CCW viewed from +Y, matching Ry(angle))
         if self.aimable and self._aim_offset != 0.0:
             cos_a = math.cos(self._aim_offset)
             sin_a = math.sin(self._aim_offset)
             facing_x, facing_z = (
-                base_x * cos_a - base_z * sin_a,
-                base_x * sin_a + base_z * cos_a,
+                base_x * cos_a + base_z * sin_a,
+                -base_x * sin_a + base_z * cos_a,
             )
 
         # Apply sweep oscillation (independent of aim)
@@ -275,12 +275,23 @@ class Signal(Entity):
             if self._timer_left > 0.0:
                 return True
             # Check trigger
-            trigger_signal = next((s for s in world.signals if s.id == self.trigger), None)
+            trigger_signal = next((s for s in world.signals if s.spec_id == self.trigger), None)
             if trigger_signal and trigger_signal.evaluate(world):
                 self._timer_left = self.seconds
                 return True
             return False
         return False
+
+    def toggle(self) -> bool:
+        """Toggle a switch signal and return its new state."""
+        if self.type != "switch":
+            return self._state
+        if self.mode == "latch":
+            self._latched = not self._latched
+            self._state = self._latched
+            return self._latched
+        self._state = not self._state
+        return self._state
 
     def update(self, dt: float, world: WorldView) -> None:
         """Advance timers and evaluate state."""
@@ -297,6 +308,7 @@ class Gate(Entity):
     """A conditional wall/gate: open = removed from world; closed = solid caster + collider."""
 
     size: tuple[float, float] = (1.0, 1.0)  # (width_x, depth_z)
+    height: float = 1.2
     angle: float = 0.0
     requires: list[str] = field(default_factory=list)  # signal ids
     op: str = "and"                   # "and" | "or"

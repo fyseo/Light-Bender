@@ -76,6 +76,7 @@ from lightbender.game.verbs import (
     try_grab,
     try_grab_lamp,
     try_rotate,
+    try_toggle_switch,
     update_bolts,
     update_grab,
 )
@@ -114,6 +115,7 @@ _ROOM_WHISPERS: dict[str, str] = {
     "The Dial": "TURN THE STONE. SHATTER THE WATCH.",
     "The Sweep": "MOVE BETWEEN THE BREATHS OF LIGHT.",
     "The Gate": "CARVE THE LAST DOORWAY HOME.",
+    "The Lockworks": "AIM THE BEAM. WEIGHT THE PLATE. OPEN THE WAY.",
 }
 
 
@@ -317,42 +319,51 @@ class App:
         self.lamp_orbs: list[Instance] = []
         self.lamp_housings: list[Instance] = []
         for lamp in self.world.lamps:
-            self.lamp_poles.append(
-                Instance(
-                    self.lamp_pole_mesh,
-                    glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 1.1, lamp.pos.z)),
-                    SLATE_DARK,
-                    id=300.0 + lamp.id,
-                )
-            )
-            self.lamp_orbs.append(
-                Instance(
-                    self.lamp_orb_mesh,
-                    glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 2.35, lamp.pos.z)),
-                    AMBER,
-                    emissive=4.0,
-                    rim=AMBER,
-                    id=400.0 + lamp.id,
-                )
-            )
-            # Lamp housing (rotatable body + lens) — replaces pole+orb for aimable lamps
             if lamp.aimable:
+                # Rotatable lamp housing replaces the static pole+orb for aimable lamps.
+                fx, fz = lamp.cone().facing
+                yaw = math.atan2(fx, fz)
                 self.lamp_housings.append(
                     Instance(
                         self.lamp_housing_mesh,
-                        glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 0.28, lamp.pos.z)),
+                        glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 0.32, lamp.pos.z))
+                        * glm.rotate(yaw, glm.vec3(0.0, 1.0, 0.0)),
                         (1.0, 1.0, 1.0),
+                        emissive=0.45,
+                        rim=AMBER,
                         id=500.0 + lamp.id,
                     )
                 )
+            else:
+                self.lamp_poles.append(
+                    Instance(
+                        self.lamp_pole_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 1.1, lamp.pos.z)),
+                        SLATE_DARK,
+                        id=300.0 + lamp.id,
+                    )
+                )
+                self.lamp_orbs.append(
+                    Instance(
+                        self.lamp_orb_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 2.35, lamp.pos.z)),
+                        AMBER,
+                        emissive=4.0,
+                        rim=AMBER,
+                        id=400.0 + lamp.id,
+                    )
+                )
 
-        # Gates (conditional walls that sink into floor when open)
+        # Gates (conditional walls sized to each gate's w/h/d that sink into floor when open)
         self.gate_instances: list[Instance] = []
+        init_sig_states = {s.spec_id: s._state for s in self.world.signals}
         for index, gate in enumerate(self.world.gates):
+            init_open = gate.is_open(init_sig_states)
+            init_y = -(gate.height * 0.5 + 0.05) if init_open else gate.height * 0.5
             self.gate_instances.append(
                 Instance(
-                    self.gate_mesh,
-                    glm.translate(glm.mat4(1.0), glm.vec3(gate.pos.x, gate.size[1] * 0.5, gate.pos.z)),
+                    self._track_mesh(make_gate_mesh(gate.size[0], gate.height, gate.size[1])),
+                    glm.translate(glm.mat4(1.0), glm.vec3(gate.pos.x, init_y, gate.pos.z)),
                     SLATE_DARK,
                     id=600.0 + index,
                 )
@@ -387,8 +398,9 @@ class App:
                     )
                 )
 
-        # Sensors (floor runes that glow based on light level)
+        # Sensors (floor runes that glow based on light level; IDs 850+ avoid player 900..939)
         self.sensor_instances: list[Instance] = []
+        sensor_num = 0
         for signal in self.world.signals:
             if signal.type == "sensor":
                 self.sensor_instances.append(
@@ -398,9 +410,10 @@ class App:
                         (0.05, 0.07, 0.10),
                         emissive=0.8,
                         rim=(0.2, 0.4, 0.6),
-                        id=900.0 + signal.id,
+                        id=850.0 + sensor_num,
                     )
                 )
+                sensor_num += 1
 
         self.exit_disc = Instance(
             # Flush with the floor and below the player's cloak rings (0.011),
@@ -1382,9 +1395,18 @@ class App:
                 self.audio.play("bolt")
                 self._bolt_flash = 0.6
 
+        if self.input.pressed(glfw.KEY_E):
+            toggled = try_toggle_switch(world)
+            if toggled is not None:
+                self.audio.play("switch_thunk")
+
         if self.input.mouse_pressed(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
-            # Try grabbing a block first, then an aimable lamp
-            if try_grab(world, aim) is not None:
+            # Try toggling a nearby switch first, then grabbing a block, then an aimable lamp
+            if try_toggle_switch(world, aim) is not None:
+                self._grabbing = False
+                self._aiming_lamp = False
+                self.audio.play("switch_thunk")
+            elif try_grab(world, aim) is not None:
                 self._grabbing = True
                 self._aiming_lamp = False
                 self.audio.play("grab")
@@ -1476,14 +1498,24 @@ class App:
                 signal._was_latched = signal._latched
 
         # --- visual updates for gates, plates, sensors, lamp housing ---
-        # Gates: sink into floor when open
+        # Gates: sink cleanly into floor when open, rise to gate.height * 0.5 when closed
         for idx, gate in enumerate(world.gates):
             is_open = gate.is_open({s.spec_id: s._state for s in world.signals})
-            target_y = -0.6 if is_open else gate.size[1] * 0.5  # sink 0.6 below floor when open
-            current_y = self.gate_instances[idx].model[3][1]  # translation Y
-            # Smooth interpolation
+            target_y = -(gate.height * 0.5 + 0.05) if is_open else gate.height * 0.5
+            current_y = self.gate_instances[idx].model[3][1]
             new_y = current_y + (target_y - current_y) * min(1.0, dt * 6.0)
             self.gate_instances[idx].model = glm.translate(glm.mat4(1.0), glm.vec3(gate.pos.x, new_y, gate.pos.z))
+
+        # Switches: tilt lever when latched
+        switch_idx = 0
+        for signal in world.signals:
+            if signal.type == "switch":
+                tilt = 0.65 if signal._state else -0.35
+                self.switch_instances[switch_idx].model = (
+                    glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, signal.pos.y + 0.6, signal.pos.z))
+                    * glm.rotate(tilt, glm.vec3(0.0, 0.0, 1.0))
+                )
+                switch_idx += 1
 
         # Plates: press down when active
         plate_idx = 0
@@ -1507,14 +1539,15 @@ class App:
                 self.sensor_instances[sensor_idx].emissive = pulse
                 sensor_idx += 1
 
-        # Lamp housing: rotate to match aim offset
+        # Lamp housing: align forward (+Z) lens with exact cone facing direction
         housing_idx = 0
         for lamp in world.lamps:
             if lamp.aimable:
-                angle = lamp._aim_offset  # radians
+                fx, fz = lamp.cone().facing
+                yaw = math.atan2(fx, fz)
                 self.lamp_housings[housing_idx].model = (
-                    glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 0.28, lamp.pos.z))
-                    * glm.rotate(angle, glm.vec3(0.0, 1.0, 0.0))
+                    glm.translate(glm.mat4(1.0), glm.vec3(lamp.pos.x, 0.32, lamp.pos.z))
+                    * glm.rotate(yaw, glm.vec3(0.0, 1.0, 0.0))
                 )
                 housing_idx += 1
 
@@ -1561,7 +1594,7 @@ class App:
         self.renderer.reticle_show = 1.0
         self.renderer.reticle_blocked = 1.0 if (aim is not None and world.is_lit_at(*aim)) else 0.0
         hover_interact = 0.0
-        if self._grabbing:
+        if self._grabbing or self._aiming_lamp:
             hover_interact = 1.0
         elif aim is not None:
             ax, az = aim
@@ -1572,6 +1605,13 @@ class App:
             ) or any(
                 l.shatterable and math.hypot(l.pos.x - ax, l.pos.z - az) <= 1.0
                 for l in world.lamps if l.alive
+            ) or any(
+                l.aimable and math.hypot(l.pos.x - ax, l.pos.z - az) <= 1.2 and math.hypot(l.pos.x - px, l.pos.z - pz) <= config.GRAB_RANGE + 0.3
+                for l in world.lamps if l.alive
+            ) or any(
+                s.type == "switch" and math.hypot(s.pos.x - ax, s.pos.z - az) <= max(config.GRAB_RANGE, s.radius + 0.6)
+                and math.hypot(s.pos.x - px, s.pos.z - pz) <= max(config.GRAB_RANGE, s.radius + 0.6)
+                for s in world.signals
             ):
                 hover_interact = 0.75
         self.renderer.reticle_interact = max(hover_interact, min(1.0, self._bolt_flash))
@@ -1663,7 +1703,8 @@ class App:
                 glm.mat4(1.0), glm.vec3(block.pos.x, 0.5, block.pos.z)
             ) * glm.rotate(block.angle, glm.vec3(0.0, 1.0, 0.0))
 
-        for orbit, lamp in zip(self.lamp_orbs, world.lamps):
+        non_aimable_lamps = [l for l in world.lamps if not l.aimable]
+        for orbit, lamp in zip(self.lamp_orbs, non_aimable_lamps):
             if lamp.shatter_left > 0.0:
                 level = 0.10 if lamp.shatter_left > config.LAMP_FLICKER_TIME else 0.5
                 orbit.emissive = 0.15 + 0.5 * abs(

@@ -84,8 +84,8 @@ class World:
             spawn=glm.vec3(room.spawn[0], 0.0, room.spawn[1]),
             meter=ExposureMeter(),
         )
+        next_id += 1
         self.bolts: list[Bolt] = []
-        self._next_id = next_id + 1
 
         # Signals & Gates (new mechanics)
         self.signals: list[Signal] = []
@@ -112,6 +112,7 @@ class World:
                     id=next_id,
                     pos=glm.vec3(spec.x, 0.0, spec.z),
                     size=(spec.w, spec.d),
+                    height=spec.h,
                     angle=0.0,  # gates are axis-aligned
                     requires=spec.requires,
                     op=spec.op,
@@ -119,7 +120,9 @@ class World:
             )
             next_id += 1
 
+        self._next_id = next_id
         self._light_signature: tuple | None = None
+        self._init_signals()
 
     # -- ids -----------------------------------------------------------------
     def new_id(self) -> int:
@@ -160,15 +163,18 @@ class World:
         # task; keeping it binary here guarantees CPU and GPU agree exactly.
         return 1.0 if self.is_lit_at(x, z) else 0.0
 
-    def collision_boxes(self) -> list[Box]:
-        from lightbender.game.collision import box_from_block
-
+    def closed_gate_boxes(self) -> list[Box]:
+        """Return collision boxes for all currently closed gates."""
         signal_states = {s.spec_id: s._state for s in self.signals}
-        gate_boxes = [
+        return [
             Box(center=(gate.pos.x, gate.pos.z), half=(gate.size[0] * 0.5, gate.size[1] * 0.5))
             for gate in self.gates if not gate.is_open(signal_states)
         ]
-        return [*self.walls, *(box_from_block(block) for block in self.blocks), *gate_boxes]
+
+    def collision_boxes(self) -> list[Box]:
+        from lightbender.game.collision import box_from_block
+
+        return [*self.walls, *(box_from_block(block) for block in self.blocks), *self.closed_gate_boxes()]
 
     # -- change detection ----------------------------------------------------
     def light_signature(self) -> tuple:
@@ -215,6 +221,34 @@ class World:
         return True
 
     # -- signal/gate update --------------------------------------------------
+    def _init_signals(self) -> None:
+        """Evaluate initial sensor and plate states before the first lightmap build."""
+        if not self.signals:
+            return
+        base_casters = [
+            *(self._wall_footprint(wall) for wall in self.walls),
+            *(block.footprint() for block in self.blocks if block.alive),
+            *(gate.footprint() for gate in self.gates if gate.requires),
+        ]
+        for signal in self.signals:
+            if signal.type == "sensor":
+                lit = lit_count((signal.pos.x, signal.pos.z), self.cones(), base_casters, self.bounds) > 0
+                signal._state = (not lit) if signal.want == "dark" else lit
+            elif signal.type == "plate":
+                px, pz = self.player.pos.x, self.player.pos.z
+                on_plate = (px - signal.pos.x) ** 2 + (pz - signal.pos.z) ** 2 <= signal.radius * signal.radius
+                if not on_plate:
+                    for block in self.blocks:
+                        if block.alive:
+                            bx, bz = block.pos.x, block.pos.z
+                            if (bx - signal.pos.x) ** 2 + (bz - signal.pos.z) ** 2 <= signal.radius * signal.radius:
+                                on_plate = True
+                                break
+                signal._state = on_plate
+            elif signal.type == "switch" and signal.mode == "latch":
+                signal._state = signal._latched
+            signal._prev_state = signal._state
+
     def update_signals_and_gates(self, dt: float) -> None:
         """Evaluate all signals and update gate open/closed state.
 
@@ -257,9 +291,9 @@ class World:
                                 break
                 signal._state = on_plate
             elif signal.type == "switch":
-                # Switch: state set externally (latch/momentary handled elsewhere)
-                # _state already reflects current state; for momentary, it's set by interaction
-                pass
+                # Latch switches stay latched once toggled; momentary keeps external _state.
+                if signal.mode == "latch":
+                    signal._state = signal._latched
             # Timers handled in pass 2
 
         # Pass 2: Evaluate timers using rising-edge detection on trigger signal

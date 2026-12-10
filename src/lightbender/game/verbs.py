@@ -154,8 +154,11 @@ def _boxes_overlap(a: Box, b: Box, eps: float = 1e-9) -> bool:
 
 
 def _other_boxes(world, block: Block) -> list[Box]:
-    """All collision boxes except ``block`` itself: walls + other live blocks."""
+    """All collision boxes except ``block`` itself: walls, closed gates, and other live blocks."""
     boxes: list[Box] = list(world.walls)
+    closed_gates = getattr(world, "closed_gate_boxes", None)
+    if callable(closed_gates):
+        boxes.extend(closed_gates())
     for other in world.blocks:
         if other is block or other.id == block.id:
             continue
@@ -437,9 +440,9 @@ def release_lamp(world) -> None:
 
 
 def try_aim_lamp(world, notches: int) -> bool:
-    """Rotate the held aimable lamp by notches * aim_speed_deg / 60 (per frame).
+    """Rotate the held aimable lamp by notches * ROTATE_STEP_DEG (15 deg per wheel notch).
 
-    Returns True if the lamp was rotated.
+    Clamped to the lamp's ``aim_arc_deg``. Returns True if the lamp angle changed.
     """
     try:
         notches = int(notches)
@@ -453,11 +456,41 @@ def try_aim_lamp(world, notches: int) -> bool:
     lamp = _find_lamp(world, player.held_lamp)
     if lamp is None:
         return False
-    # Rotation per frame: notches * (aim_speed_deg / 60) degrees
-    # This assumes 60 FPS; call once per frame with notches=+1/-1
-    delta_deg = notches * (lamp.aim_speed_deg / 60.0)
+    before = lamp._aim_offset
+    delta_deg = notches * float(config.ROTATE_STEP_DEG)
     lamp.rotate_aim(delta_deg)
-    return True
+    return abs(lamp._aim_offset - before) > 1e-9
+
+
+def try_toggle_switch(world, aim=None):
+    """Toggle the nearest switch within reach (and near ``aim`` when provided).
+
+    Returns the toggled Signal, or None if no switch is in range.
+    """
+    signals = getattr(world, "signals", None)
+    if not signals:
+        return None
+    aim_xz = _aim_xz(aim) if aim is not None else None
+    px, pz = _player_xz(world.player)
+    best = None
+    best_dist = math.inf
+    for signal in signals:
+        if signal.type != "switch":
+            continue
+        sx, sz = float(signal.pos.x), float(signal.pos.z)
+        reach = max(GRAB_RANGE, float(signal.radius) + 0.6)
+        dist = math.hypot(sx - px, sz - pz)
+        if dist > reach + _EPS:
+            continue
+        if aim_xz is not None and math.hypot(sx - aim_xz[0], sz - aim_xz[1]) > reach + _EPS:
+            continue
+        if dist < best_dist:
+            best = signal
+            best_dist = dist
+    if best is None:
+        return None
+    best.toggle()
+    return best
 
 
 def _find_lamp(world, lamp_id: int) -> Lamp | None:
@@ -470,9 +503,12 @@ def _find_lamp(world, lamp_id: int) -> Lamp | None:
 # --- 4. bolt ------------------------------------------------------------------
 
 def _solid_boxes(world) -> list[Box]:
-    """Return walls and live block boxes used for bolt and snap occlusion."""
+    """Return walls, closed gates, and live block boxes used for bolt and snap occlusion."""
+    closed_gates = getattr(world, "closed_gate_boxes", None)
+    gate_boxes = closed_gates() if callable(closed_gates) else []
     return [
         *world.walls,
+        *gate_boxes,
         *(box_from_block(block) for block in world.blocks if getattr(block, "alive", True)),
     ]
 
