@@ -194,7 +194,7 @@ class App:
         self._settings_drag: bool = False
         self._bar_hover: str = ""
         self._monitor = primary_monitor()
-        self._unlocked_rooms: int = 1
+        self._unlocked_rooms: int = len(config.ROOM_SEQUENCE) if config.DEV_UNLOCK_ALL_ROOMS else 1
         self._completed_rooms: set[int] = set()
         self._room_names_cache: list[str] = self._load_sequence_names()
         self._tutorial_rotated: bool = False
