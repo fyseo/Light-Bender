@@ -11,6 +11,9 @@ SHADER_DIR = ROOT / "shaders"
 WINDOW_WIDTH = 1600
 WINDOW_HEIGHT = 900
 WINDOW_TITLE = "Light-Bender — The Last Lighthouse"
+# Windows taskbar identity. Without an explicit AppUserModelID the window is
+# grouped with python.exe and inherits its icon, whatever the window sets.
+TASKBAR_APP_ID = "fyseo.Light-Bender"
 MAX_FRAME_DT = 0.25
 CLEAR_COLOR = (7 / 255, 10 / 255, 15 / 255, 1.0)  # #070A0F
 

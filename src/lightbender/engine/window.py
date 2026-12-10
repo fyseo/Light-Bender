@@ -5,6 +5,8 @@ there is exactly one owner per event.
 """
 from __future__ import annotations
 
+import ctypes
+import sys
 from dataclasses import dataclass
 
 import glfw
@@ -44,6 +46,25 @@ def _apply_window_icon(window) -> None:
         print(f"[window] could not set the app icon: {error}")
 
 
+def _claim_taskbar_identity() -> None:
+    """Stop the window from inheriting the `python.exe` app identity.
+
+    Without an explicit AppUserModelID Windows groups the window with any
+    pinned `python.exe` shortcut and draws that icon on the button, no matter
+    what `glfw.set_window_icon` put on the window. Claiming an id of our own
+    makes the taskbar button use this window's icon. Windows-only; a no-op
+    everywhere else, and never fatal (RULES 34).
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            config.TASKBAR_APP_ID
+        )
+    except Exception as error:  # noqa: BLE001 - the window is still usable
+        print(f"[window] could not set the taskbar identity: {error}")
+
+
 def create_window(
     width: int | None = None,
     height: int | None = None,
@@ -61,7 +82,10 @@ def create_window(
     glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
     glfw.window_hint(glfw.OPENGL_FORWARD_COMPAT, True)
     glfw.window_hint(glfw.SAMPLES, 0)  # edges are a post pass
-    glfw.window_hint(glfw.VISIBLE, True)
+    # Stay hidden until the icon is on the window: Windows builds the taskbar
+    # button from the icon that exists when the window is first shown, and
+    # otherwise keeps `python.exe`'s icon for the life of the button.
+    glfw.window_hint(glfw.VISIBLE, False)
 
     window = glfw.create_window(width, height, title, None, None)
     if window is None:
@@ -71,7 +95,9 @@ def create_window(
     glfw.make_context_current(window)
     glfw.swap_interval(1)  # vsync
     glfw.set_framebuffer_size_callback(window, _on_resize)
+    _claim_taskbar_identity()
     _apply_window_icon(window)
+    glfw.show_window(window)
 
     version = GL.glGetString(GL.GL_VERSION).decode("utf-8", errors="replace")
     print(f"[window] OpenGL: {version}")
