@@ -19,9 +19,6 @@ RenderFn = Callable[[float], None]
 def run(window, update: UpdateFn, render: RenderFn, fixed_dt: float = 1.0 / 60.0, max_steps: int = 4) -> None:
     previous = glfw.get_time()
     accumulator = 0.0
-    frames = 0
-    fps_timer = 0.0
-    fps = 0.0
 
     while not glfw.window_should_close(window):
         glfw.poll_events()
@@ -40,13 +37,5 @@ def run(window, update: UpdateFn, render: RenderFn, fixed_dt: float = 1.0 / 60.0
 
         render(accumulator / fixed_dt)
         glfw.swap_buffers(window)
-
-        frames += 1
-        fps_timer += frame_time
-        if fps_timer >= 0.5:
-            fps = frames / fps_timer if fps_timer > 0 else 0.0
-            glfw.set_window_title(window, f"{config.WINDOW_TITLE}  |  {fps:5.1f} fps")
-            frames = 0
-            fps_timer = 0.0
 
     glfw.terminate()

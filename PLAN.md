@@ -153,6 +153,7 @@ Shared files (`app.py`, `config.py`, `contracts.py`, `main.py`) are **manager-on
 - [x] Fixed-timestep loop (`dt = 1/60`, max 4 catch-up steps) and FPS counter
       → accepts: counter holds 60 after 5 minutes; no spiral of death after alt-tab
       *2026-11-30 — `core/loop.py`; accumulator clamped, title shows fps.*
+      *2026-12-10 — the fps readout left the window title at the user's request; the window keeps `WINDOW_TITLE` verbatim and the F2 overlay is the only fps display.*
 - [x] `Shader` class: file load, compile/link logs, uniform cache, hot-reload key
       → accepts: a deliberately broken shader prints the GLSL line number instead of a black screen
       *2026-11-30 — F5 reloads all five programs via `Renderer.reload_shaders`.*
@@ -1097,3 +1098,11 @@ entries.
   - Verified on screen: the icon appears at the left of the window's title bar (probe window, 1920x1080 at 125% scaling). The user's taskbar is auto-hidden, so a taskbar capture was not possible without changing their desktop settings.
 - **Validation:** titlebar capture shows the amber cone + tower at 125% DPI; `GetCurrentProcessExplicitAppUserModelID` -> `fyseo.Light-Bender`; `WM_GETICON`/`ICON_BIG` on the real `create_window` window survives `apply_display_settings` (windowed); `glfw.get_window_attrib(VISIBLE)` and `IsWindowVisible` both true after `show_window`; `python -m unittest discover -s tests -q` -> 22 passed; `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=8.79`.
 - **Next:** User re-runs `python main.py` and checks the taskbar button (or alt-tab); if it still shows Python's icon, it is grouping from a pinned Python shortcut and the honest fix is a packaged exe with `build/icon/lightbender.ico`. Blocked by nothing.
+
+### Handoff - D6 loop: window title drops the fps readout - 2026-12-10
+- **Status:** complete
+- **Result:** The window title no longer carries a live `| 59.9 fps` suffix. `core/loop.py` keeps its fixed-timestep accounting but no longer touches the title, so the bar reads `Light-Bender - The Last Lighthouse` for the whole session. The F2 diagnostic overlay still prints FPS/entities/lamps/shadow quads/CPU hit test; that is the only fps display left.
+- **Files / git:** `src/lightbender/core/loop.py`, `PLAN.md` (D1 checklist note). Committed with this entry.
+- **Notes:** Removing it also removed the per-frame `glfw.set_window_title` call (one less Win32 call every 0.5 s). Anything that looks the window up by title now finds a constant string instead of one that changes twice a second.
+- **Validation:** `python -m unittest discover -s tests -q` -> 22 passed; `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=8.74`; `compileall -q src/lightbender` clean; launched the real app for 8 s and enumerated the window text -> `len=34` with code point `8212` (the em dash), no `fps` substring.
+- **Next:** Nothing pending; blocked by nothing.
