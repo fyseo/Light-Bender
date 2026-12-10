@@ -1396,7 +1396,8 @@ class App:
         if self._grabbing:
             if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
                 # Check if block is actually moving before playing slide sound
-                block = world.held_block
+                held_id = world.player.held
+                block = world.blocks[held_id] if held_id is not None and held_id < len(world.blocks) else None
                 was_moving = getattr(self, '_block_was_moving', False)
                 is_moving = block is not None and (abs(block.velocity.x) > 0.05 or abs(block.velocity.z) > 0.05)
                 self._block_was_moving = is_moving
