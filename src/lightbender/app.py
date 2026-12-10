@@ -191,6 +191,7 @@ class App:
         self._top_bar_open: float = 0.0
         self._quit_confirm: bool = False
         self._settings_open: bool = False
+        self._controls_open: bool = False
         self._settings_row: int = 0
         self._settings_drag: bool = False
         self._bar_hover: str = ""
@@ -265,6 +266,8 @@ class App:
         self.gate_mesh = make_gate_mesh()
         self.plate_mesh = make_plate_mesh()
         self.switch_mesh = make_switch_mesh()
+        self.switch_base_mesh = make_chamfered_box(0.42, 0.24, 0.42, 0.04)
+        self.switch_lever_mesh = make_chamfered_box(0.08, 0.72, 0.08, 0.015)
         self.sensor_mesh = make_sensor_mesh()
         self.lamp_housing_mesh = make_lamp_housing_mesh()
         # Room-owned meshes are freed when the sequence advances to a new room.
@@ -390,16 +393,30 @@ class App:
                     )
                 )
 
-        # Switches (wall-mounted levers)
+        # Switches (stationary floor pedestal + pivoting lever arm)
+        self.switch_base_instances: list[Instance] = []
         self.switch_instances: list[Instance] = []
         for signal in self.world.signals:
             if signal.type == "switch":
-                # Mount on nearest wall or at signal position
+                self.switch_base_instances.append(
+                    Instance(
+                        self.switch_base_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, 0.12, signal.pos.z)),
+                        SLATE_DARK,
+                        emissive=0.04,
+                        rim=ASH_SILVER,
+                        id=790.0 + signal.id,
+                    )
+                )
                 self.switch_instances.append(
                     Instance(
-                        self.switch_mesh,
-                        glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, signal.pos.y + 0.6, signal.pos.z)),
-                        SLATE_DARK,
+                        self.switch_lever_mesh,
+                        glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, 0.22, signal.pos.z))
+                        * glm.rotate(-0.52, glm.vec3(0.0, 0.0, 1.0))
+                        * glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.36, 0.0)),
+                        (0.22, 0.26, 0.32),
+                        emissive=0.08,
+                        rim=ASH_SILVER,
                         id=800.0 + signal.id,
                     )
                 )
@@ -549,7 +566,7 @@ class App:
             if monitor:
                 current = glfw.get_video_mode(monitor)
                 if current:
-                    return f"{current.refresh_rate} HZ (DESKTOP)"
+                    return f"{current.refresh_rate} HZ - DESKTOP"
             return "DESKTOP"
         # windowed mode
         rate = self.settings.refresh_rate
@@ -619,6 +636,7 @@ class App:
 
     def _open_settings(self) -> None:
         self._settings_open = True
+        self._controls_open = False
         self._settings_row = 0
         self._settings_drag = False
         self._quit_confirm = False
@@ -627,6 +645,7 @@ class App:
 
     def _close_settings(self) -> None:
         self._settings_open = False
+        self._controls_open = False
         self._settings_drag = False
         save_settings(self.settings)
         self.audio.play("ui_cancel")
@@ -698,7 +717,7 @@ class App:
         # Always show refresh row, but behavior differs by mode
         # In borderless: follows desktop, not user controllable
         # In windowed: user can set specific refresh rate
-        row_ids = ("volume", "mute", "mode", "resolution", "refresh", "vsync")
+        row_ids = ("volume", "mute", "mode", "resolution", "refresh", "vsync", "controls")
 
         rows: dict[str, tuple[float, float, float, float]] = {}
         for index, row_id in enumerate(row_ids):
@@ -798,8 +817,8 @@ class App:
         return ("panel", None)
 
     def _settings_row_ids(self) -> tuple[str, ...]:
-        """Return row IDs in order (always includes refresh)."""
-        return ("volume", "mute", "mode", "resolution", "refresh", "vsync", "back")
+        """Return row IDs in order (always includes refresh and controls)."""
+        return ("volume", "mute", "mode", "resolution", "refresh", "vsync", "controls", "back")
 
     def _settings_adjust(self, row_id: str, direction: int) -> None:
         if row_id == "volume":
@@ -819,6 +838,8 @@ class App:
     def _settings_activate(self, row_id: str) -> None:
         if row_id in ("mute", "vsync", "mode", "resolution", "refresh"):
             self._settings_adjust(row_id, 1)
+        elif row_id == "controls":
+            self._controls_open = True
         elif row_id == "back":
             self._close_settings()
 
@@ -833,6 +854,18 @@ class App:
         """Handle keyboard and pointer input for the centered settings panel."""
         layout = self._settings_layout(width, height)
         rows = self._settings_row_ids()
+
+        if self._controls_open:
+            if self.input.pressed(glfw.KEY_ENTER) or self.input.pressed(glfw.KEY_SPACE):
+                self._controls_open = False
+                self.audio.play("ui_cancel")
+                return
+            if clicked:
+                back_rect = layout["rows"]["back"]
+                if self._inside(mx, my, back_rect) or not self._inside(mx, my, layout["panel"]):
+                    self._controls_open = False
+                    self.audio.play("ui_cancel")
+            return
 
         if self._settings_drag:
             if self.input.mouse_down(glfw.MOUSE_BUTTON_LEFT):
@@ -909,6 +942,10 @@ class App:
                 self._settings_row = rows.index(value)
             if value == "back":
                 self._close_settings()
+                return
+            if value == "controls":
+                self._controls_open = True
+                self.audio.play("ui_confirm")
                 return
             if value in ("mute", "vsync", "mode", "resolution", "refresh"):
                 self._settings_adjust(value, 1)
@@ -1185,7 +1222,11 @@ class App:
                 self._open_pause()
             elif self._ui_mode == "paused":
                 if self._settings_open:
-                    self._close_settings()
+                    if self._controls_open:
+                        self._controls_open = False
+                        self.audio.play("ui_cancel")
+                    else:
+                        self._close_settings()
                 elif self._quit_confirm:
                     self._quit_confirm = False
                 else:
@@ -1583,15 +1624,21 @@ class App:
             new_y = current_y + (target_y - current_y) * min(1.0, dt * 6.0)
             self.gate_instances[idx].model = glm.translate(glm.mat4(1.0), glm.vec3(gate.pos.x, new_y, gate.pos.z))
 
-        # Switches: tilt lever when latched
+        # Switches: pivot only the lever arm cleanly around its fixed floor pedestal
         switch_idx = 0
         for signal in world.signals:
             if signal.type == "switch":
-                tilt = 0.65 if signal._state else -0.35
-                self.switch_instances[switch_idx].model = (
-                    glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, signal.pos.y + 0.6, signal.pos.z))
-                    * glm.rotate(tilt, glm.vec3(0.0, 0.0, 1.0))
+                target_tilt = 0.52 if signal._state else -0.52
+                cur_tilt = getattr(signal, "_visual_tilt", target_tilt)
+                cur_tilt += (target_tilt - cur_tilt) * min(1.0, dt * 12.0)
+                signal._visual_tilt = cur_tilt
+                lever_inst = self.switch_instances[switch_idx]
+                lever_inst.model = (
+                    glm.translate(glm.mat4(1.0), glm.vec3(signal.pos.x, 0.22, signal.pos.z))
+                    * glm.rotate(cur_tilt, glm.vec3(0.0, 0.0, 1.0))
+                    * glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.36, 0.0))
                 )
+                lever_inst.emissive = 0.32 if signal._state else 0.08
                 switch_idx += 1
 
         # Plates: press down when active
@@ -1907,6 +1954,7 @@ class App:
             *self.lamp_housings,
             *self.gate_instances,
             *self.plate_instances,
+            *self.switch_base_instances,
             *self.switch_instances,
             *self.sensor_instances,
             self.exit_disc,
@@ -2178,6 +2226,14 @@ class App:
         ui.line(x0 + 26.0, y1 - 62.0, x1 - 26.0, y1 - 62.0, 1.0, ASH_SILVER, 0.28)
 
         rows = layout["rows"]
+        if self._controls_open:
+            # Controls sub-view: divider above Debug/Dev section + Back button frame
+            ui.line(x0 + 26.0, y0 + 228.0, x1 - 26.0, y0 + 228.0, 1.0, ASH_SILVER, 0.18)
+            back = rows["back"]
+            ui.rect(*back, ASH_SILVER, 0.07)
+            ui.frame(*back, 1.3, ASH_SILVER, 0.45)
+            return
+
         for row_id, rect in rows.items():
             if row_id == "back":
                 continue
@@ -2298,13 +2354,58 @@ class App:
         self.text.draw(text, right_x - len(text) * 6 * size, y, size, color)
 
     def _draw_settings_text(self, width: int, height: int) -> None:
-        """Draw labels and values for the settings panel."""
+        """Draw labels and values for the settings panel (or Controls sub-view)."""
         layout = self._settings_layout(width, height)
         x0, y0, x1, y1 = layout["panel"]
-        self._draw_centered_text("SETTINGS", y1 - 42.0, 3, ASH_SILVER)
-        self._draw_text_right_at("ESC  BACK", x1 - 30.0, y1 - 36.0, 2, UI_MUTED)
-
         rows = layout["rows"]
+
+        if self._controls_open:
+            self._draw_centered_text("CONTROLS", y1 - 42.0, 3, ASH_SILVER)
+            gameplay_binds = (
+                ("WASD", "MOVE"),
+                ("MOUSE", "AIM RETICLE"),
+                ("LMB", "SHADOW BOLT - SHATTER LAMP"),
+                ("RMB HOLD", "GRAB BLOCK OR AIM LAMP"),
+                ("SCROLL", "ROTATE BLOCK OR AIM LAMP"),
+                ("SPACE", "SHADOW DASH"),
+                ("E / RMB", "TOGGLE SWITCH LEVER"),
+                ("R / M / P", "RESTART / MUTE / PAUSE"),
+            )
+            debug_binds = (
+                ("F2", "DEBUG OVERLAY"),
+                ("F2 THEN U", "UNLOCK ALL ROOMS"),
+                ("G / N", "GOD MODE / SKIP ROOM"),
+                ("F3 / F4", "SHADOW SENSE / BACKDROP FOG"),
+                ("F5", "RELOAD ROOM AND SHADERS"),
+            )
+            y = y1 - 92.0
+            self.text.draw("GAMEPLAY", x0 + 34.0, y, 2, ASH_SILVER)
+            y -= 28.0
+            for key, desc in gameplay_binds:
+                self.text.draw(key, x0 + 38.0, y, 2, ASH_SILVER)
+                self._draw_text_right_at(desc, x1 - 38.0, y, 2, UI_MUTED)
+                y -= 25.0
+
+            y = y0 + 200.0
+            self.text.draw("DEBUG / DEV", x0 + 34.0, y, 2, ASH_SILVER)
+            y -= 26.0
+            for key, desc in debug_binds:
+                self.text.draw(key, x0 + 38.0, y, 2, ASH_SILVER)
+                self._draw_text_right_at(desc, x1 - 38.0, y, 2, UI_MUTED)
+                y -= 23.0
+
+            back = rows["back"]
+            self._draw_text_centred_at(
+                "BACK",
+                (back[0] + back[2]) * 0.5,
+                (back[1] + back[3]) * 0.5 - 7.0,
+                2,
+                ASH_SILVER,
+            )
+            return
+
+        self._draw_centered_text("SETTINGS", y1 - 42.0, 3, ASH_SILVER)
+
         row_ids = self._settings_row_ids()
         selected = row_ids[self._settings_row]
         labels = {
@@ -2313,6 +2414,7 @@ class App:
             "mode": "DISPLAY MODE",
             "resolution": "RESOLUTION",
             "vsync": "VSYNC",
+            "controls": "CONTROLS",
         }
         if "refresh" in rows:
             labels["refresh"] = "REFRESH RATE"
@@ -2321,6 +2423,15 @@ class App:
             cy = (rect[1] + rect[3]) * 0.5
             colour = ASH_SILVER if row_id == selected else UI_MUTED
             self.text.draw(label, x0 + 38.0, cy - 7.0, 2, colour)
+
+        ctrl_cy = (rows["controls"][1] + rows["controls"][3]) * 0.5
+        self._draw_text_right_at(
+            "VIEW",
+            x1 - 36.0,
+            ctrl_cy - 7.0,
+            2,
+            ASH_SILVER if selected == "controls" else UI_MUTED,
+        )
 
         volume_cy = (rows["volume"][1] + rows["volume"][3]) * 0.5
         # The 5x7 atlas has no '%' glyph, so show a bare integer percentage.
