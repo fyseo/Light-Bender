@@ -8,9 +8,9 @@
 
 ## Gameplay Demo (Level 3 — *The Lockworks*)
 
-[![Level 3 — The Lockworks](https://github.com/fyseo/Light-Bender/releases/download/v0.1.0/lockworks_demo.mp4)](https://github.com/fyseo/Light-Bender/releases/download/v0.1.0/lockworks_demo.mp4)
+[![Level 3 — The Lockworks](docs/lockworks_demo.gif)](https://github.com/fyseo/Light-Bender/releases/download/v0.1.0/lockworks_demo.mp4)
 
-*Gameplay recording of Level 3 (**The Lockworks**) — click to play or [download](https://github.com/fyseo/Light-Bender/releases/download/v0.1.0/lockworks_demo.mp4).*
+*Gameplay recording of Level 3 (**The Lockworks**) — click for full video or [download MP4](https://github.com/fyseo/Light-Bender/releases/download/v0.1.0/lockworks_demo.mp4).*
 
 ---
 
