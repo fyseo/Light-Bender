@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from math import atan2, ceil, cos, radians, sin
-from pathlib import Path
 from typing import Sequence
 
 import glm
 import numpy as np
 from OpenGL import GL
 
+from lightbender import config
 from lightbender.engine.fbo import ColorTarget
 from lightbender.engine.shader import Shader
 from lightbender.render.shadow_volume import Cone, shadow_quads
@@ -28,7 +28,7 @@ class DebugLines:
         self.max_lines = int(max_lines)
         self._line_count = 0
         self._vertices = np.empty((self.max_lines * 2, 6), dtype=np.float32)
-        shader_dir = Path(__file__).resolve().parents[3] / "shaders" / "debug"
+        shader_dir = config.SHADER_DIR / "debug"
         self._shader = Shader(shader_dir / "line.vert", shader_dir / "line.frag")
         self._vao = int(GL.glGenVertexArrays(1))
         self._vbo = int(GL.glGenBuffers(1))

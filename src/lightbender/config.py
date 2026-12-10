@@ -1,10 +1,11 @@
 """Locked tuning constants. Owner: D0 Manager. Do not edit from a department."""
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 # --- Paths ------------------------------------------------------------------
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
 SHADER_DIR = ROOT / "shaders"
 
 # --- Window -----------------------------------------------------------------
