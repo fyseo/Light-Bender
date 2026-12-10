@@ -21,7 +21,11 @@ from lightbender.render.ui_overlay import UiShapes
 
 @dataclass(slots=True)
 class Instance:
-    """One draw submission. `mode=1` means the floor grid shader path."""
+    """One draw submission.
+
+    Modes: `0` lit surface, `1` floor grid, `2` player ground shadow, `3`
+    player body, `4` void shard, `5` exit threshold (`aux` = hole radius).
+    """
 
     mesh: object
     model: glm.mat4
@@ -30,6 +34,7 @@ class Instance:
     rim: tuple[float, float, float] = (0.0, 0.0, 0.0)
     id: float = 0.0
     mode: int = 0
+    aux: float = 0.0
 
 
 class Renderer:
@@ -287,6 +292,10 @@ class Renderer:
             shader.set_float("uEmissive", instance.emissive)
             shader.set_float("uId", instance.id)
             shader.set_int("uMode", instance.mode)
+            # Instance origin + one mode-specific scalar (mode 5: hole radius).
+            origin = instance.model[3]
+            shader.set_vec3("uInstancePos", (origin.x, origin.y, origin.z))
+            shader.set_float("uExitRadius", instance.aux)
             instance.mesh.draw()
 
         GL.glDisable(GL.GL_DEPTH_TEST)

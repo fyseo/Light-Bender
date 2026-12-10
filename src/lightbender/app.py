@@ -104,7 +104,6 @@ EYE_GREY = ASH_SILVER
 BOLT_CORE = hex_rgb("#171522")
 BOLT_TRAIL = hex_rgb("#10101A")
 VOID_RIM = hex_rgb("#756F8B")
-EXIT_CYAN = hex_rgb("#7DF9FF")
 UI_MUTED = hex_rgb("#7A8A9C")
 UI_AMBER = hex_rgb("#F0A454")
 
@@ -404,14 +403,18 @@ class App:
                 )
 
         self.exit_disc = Instance(
-            self._track_mesh(make_pillar(self.room.exit.radius, 0.06, 24)),
+            # Flush with the floor and below the player's cloak rings (0.011),
+            # so the shadow stays visible while standing on the threshold.
+            self._track_mesh(make_pillar(self.room.exit.radius, 0.008, 40)),
             glm.translate(
-                glm.mat4(1.0), glm.vec3(self.room.exit.x, 0.03, self.room.exit.z)
+                glm.mat4(1.0), glm.vec3(self.room.exit.x, 0.004, self.room.exit.z)
             ),
-            EXIT_CYAN,
-            emissive=1.4,
-            rim=EXIT_CYAN,
+            ASH_SILVER,
+            emissive=0.0,
+            rim=ASH_SILVER,
             id=950.0,
+            mode=5,
+            aux=float(self.room.exit.radius),
         )
 
     # -- UI helpers & rooms --------------------------------------------------
@@ -1652,9 +1655,18 @@ class App:
             else:
                 orbit.emissive = 3.6 + 0.5 * math.sin(self.time * 2.2)
 
-        pulse = 0.9 + 0.35 * math.sin(self.time * 2.6)
-        self.exit_disc.emissive = 1.1 + 0.5 * pulse
-        self.exit_disc.color = EXIT_CYAN
+        # The threshold answers a shadow, not a lamp: its ash inlay only lifts
+        # as an unlit player closes in, then flares once on entry so the cut
+        # reads during the fade out.
+        exit = self.room.exit
+        exit_dist = math.hypot(player.pos.x - exit.x, player.pos.z - exit.z)
+        enter = 1.0 if (exit_dist <= exit.radius and not self._player_lit) else 0.0
+        reach = 0.0
+        if not self._player_lit:
+            reach = max(0.0, 1.0 - max(0.0, exit_dist - exit.radius) / 3.0)
+            reach = reach * reach * (3.0 - 2.0 * reach)
+        breath = 0.78 + 0.22 * math.sin(self.time * 2.4)
+        self.exit_disc.emissive = (0.15 * reach + 0.50 * enter) * breath
 
     def render(self, alpha: float) -> None:
         now = time.perf_counter()

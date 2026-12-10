@@ -15,6 +15,8 @@ uniform vec3 uCameraPos;
 uniform float uEmissive;
 uniform float uId;
 uniform int uMode;
+uniform vec3 uInstancePos;   // instance origin in world space
+uniform float uExitRadius;   // mode 5: trigger/hole radius
 
 uniform vec3 uFloorColor;
 uniform vec3 uGridColor;
@@ -118,6 +120,54 @@ void main() {
         vec3 color = voidCore + spectralEdge + lightCatch;
 
         FragColor = vec4(color, 1.0);
+        FragNormalId = vec4(N * 0.5 + 0.5, uId);
+        return;
+    }
+
+    // --- Mode 5: the exit threshold -----------------------------------------
+    // The way out is the one place with no light in it. The disc is a cut, not
+    // a lamp: the interior sits below the basin, and only a thin ash inlay
+    // catches light. It never glows as a beacon; it answers an unlit approach.
+    if (uMode == 5) {
+        float d = length(vWorldPos.xz - uInstancePos.xz);
+        float ring_r = max(uExitRadius * 0.985, 0.01);
+        // Hand-cut, not machined: worn stone loses its polish and drifts a few
+        // millimetres off a perfect circle, so the inlay never reads as a UI ring.
+        float wear = _fbm2(vWorldPos.xz * 1.45);
+        float wobble = (wear - 0.5) * 0.014;
+        float width = mix(0.007, 0.014, wear);
+        float inlay = 1.0 - smoothstep(width, width * 2.0, abs(d - (ring_r + wobble)));
+        inlay *= mix(0.35, 1.0, smoothstep(0.24, 0.52, wear));
+
+        // Hole: the darkest thing on the floor. Shadowed floor already
+        // tonemaps to zero, so the interior stays near-zero and only the
+        // bevel picks up a trace of form inside a lit pool.
+        float depth = smoothstep(ring_r * 0.30, ring_r, d);
+        vec3 hole = mix(
+            vec3(0.0002, 0.0003, 0.0005),
+            vec3(0.0010, 0.0012, 0.0017),
+            depth
+        );
+
+        // Inlay: ash stone, lit by lamps like everything else, but kept dark
+        // enough that a beam glints on it instead of turning it into a beacon.
+        float key = 0.72 + 0.28 * max(N.y, 0.0);
+        vec3 ring_color = base * (0.012 + uAmbient * 0.4 + min(lampLum, 1.0) * 0.38 * key);
+
+        // The same proximity cue the room's stone gets, tuned up for a hairline
+        // so it stays findable in shadow without ever reading as a light source.
+        float sense_dist = length(vWorldPos.xz - uSensePos);
+        float sense_zone = pow(
+            1.0 - smoothstep(uSenseRadius * 0.25, uSenseRadius, sense_dist),
+            2.0
+        );
+        ring_color += uSenseColor * uSenseStrength * sense_zone * (1.0 - litMask) * 2.0;
+
+        // App-driven: rises as an unlit player closes in, peaks on entry.
+        ring_color += base * uEmissive;
+
+        vec3 col = mix(hole, ring_color, inlay);
+        FragColor = vec4(col, 1.0);
         FragNormalId = vec4(N * 0.5 + 0.5, uId);
         return;
     }

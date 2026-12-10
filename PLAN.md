@@ -3,7 +3,7 @@
 > **Living document.** Any structural change must be recorded here **in the same commit** as the code. See `RULES.md`.
 > **Manager:** this session (synchronous between stages), not a concurrent agent.
 > **Repo:** `C:\Users\ysmsb\Desktop\College\Semester 7\ComputerGraphics_ECE4701\Project`
-> **Last updated:** 2026-12-10 (menu cursor is the same SDF reticle as in play)
+> **Last updated:** 2026-12-10 (exit is a dark threshold, not a cyan beacon)
 
 ---
 
@@ -479,7 +479,11 @@ stock) — nothing is copied, and all geometry stays procedural per B.14.
   still required and is on the "never cut" list.
 - **Bolt:** dark void shard with restrained edge contrast; gameplay remains
   unchanged.
-- **Exit:** cyan goal marker that reads as "the way out" (frame/arch or pulse).
+- **Exit:** the threshold — a circular cut in the floor with a pure-dark
+  interior, the floor grid stopping at its edge, and a worn ash inlay that only
+  catches light. No beacon and no cyan: the inlay lifts as an unlit player
+  closes in and flares once on entry. The trigger is unchanged (the player must
+  be unlit while standing on it).
 
 ### Open / not scheduled
 
@@ -1040,3 +1044,11 @@ entries.
 - **Notes:** Keep `shaders/ui/cursor.frag` in sync with the `uReticle*` block in `shaders/core/composite.frag` (radius `6.5`, hover `+3.0`, dot `1.9`, hurt `-1.8`, alpha `0.55 + 0.30*interact`). `draw_cursor` uses `renderer.reticle` (framebuffer px, GL bottom-left origin), is scissored to a 32 px box around the pointer, and saves/restores blend, depth and scissor state. Menus keep `reticle_show = 0`, so there is never a double draw.
 - **Validation:** Hidden-context shader check `CURSOR_OK` (ring mean radius 6.52 px, 24-sector outer spread 1.98 px, hover radius 9.48 px, 112 anti-aliased edge pixels); real 1600x900 frames peak 115-117 with 80-84 anti-aliased pixels in title / paused / paused+settings / levels (screenshots in `%TEMP%\opencode\cursor_check2`); `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=10.66`; `python -m unittest discover -s tests -q` -> 13 passed; `compileall -q src/lightbender` clean.
 - **Next:** Live click-through of title -> intro -> pause -> settings -> chapters and the victory card; blocked by nothing.
+
+### Handoff - D6 exit threshold - 2026-12-10
+- **Status:** complete (frame captures verified; live look pending)
+- **Result:** The exit is no longer a glowing cyan disc. It is now a threshold: a circular cut in the floor whose interior is the darkest surface in the room, with the floor grid stopping at its edge and a worn ash inlay that only catches light. The inlay glints inside a lamp beam, lifts through the existing shadow-sense cue as an unlit player closes in, and flares once on entry. There is no self-illumination at rest, so the goal no longer contradicts "light is danger".
+- **Files / git:** `shaders/core/geometry.frag` (new mode 5), `src/lightbender/render/renderer.py` (`Instance.aux`, per-instance `uInstancePos`/`uExitRadius`), `src/lightbender/app.py` (flat 40-sided disc, ash material, `mode=5`, proximity/entry `emissive`, `EXIT_CYAN` removed), `PLAN.md`.
+- **Notes:** The disc is flush (top at `0.008`) and deliberately below the player's cloak rings (`0.011`) so the cloak stays visible while standing on the threshold. `Instance.aux` is the hole radius; `uInstancePos` is the model translation and is generic. The trigger is unchanged: the player's point must be unlit (`is_lit_at`), so a half-lit disc still works from its dark side. The strict "whole disc must be dim" rule stays unscheduled - Room 1's exit centre is currently lit, so it would need level work and a validator route first. At rest in a pitch-dark room the inlay is nearly invisible beyond ~3 u; the existing 2 Hz `exit_pulse` (< 6 u) carries discovery, and beams/fog reveal the cut from across a lit room.
+- **Validation:** `main.py --selftest` -> `SELFTEST_OK frames=120 ... ms_per_frame=9.07`; `python -m unittest discover -s tests -q` -> 13 passed; `compileall -q src/lightbender` clean. Captures (1600x900, `%TEMP%\opencode\exit_new`): `seam_far` (dark room, 4.5 u: faint inlay), `seam_near` (1.9 u: worn ring, no beacon), `seam_entry` (standing on it: cloak visible, rim flare), `awakening_lit` (black cut in a lit floor with a glinting rim).
+- **Next:** Live look at the Room 1 and Room 2 exits. Tune `0.15` (proximity lift), `0.38` (lamp response) or `2.0` (sense multiplier) in `geometry.frag` if the inlay reads too subtle or too loud; blocked by nothing.
