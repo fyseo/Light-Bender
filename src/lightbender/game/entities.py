@@ -247,6 +247,8 @@ class Signal(Entity):
     _prev_state: bool = field(default=False, init=False, repr=False) # state at end of previous frame
     _latched: bool = field(default=False, init=False, repr=False) # for latch switches
     _timer_left: float = field(default=0.0, init=False, repr=False) # timer countdown
+    _was_active: bool = field(default=False, init=False, repr=False) # previous frame active state (plates)
+    _was_latched: bool = field(default=False, init=False, repr=False) # previous frame latched state (switches)
 
     def evaluate(self, world: WorldView) -> bool:
         """Evaluate the signal given the current world state."""
