@@ -31,19 +31,10 @@ except ImportError:
 
 
 _CUES = (
-    "bolt",
-    "shatter",
-    "dash",
-    "land",
-    "hurt",
-    "bleach",
-    "grab",
-    "rotate",
-    "relight",
-    "exit",
-    "block_slide",
-    "wall_hit",
-    "exit_pulse",
+    "hurt", "bleach",
+    "bolt", "shatter", "dash", "land", "grab", "rotate", "relight", "exit",
+    "ui_confirm", "ui_cancel", "ui_navigate",
+    "block_grab", "block_slide", "wall_hit", "exit_pulse",
 )
 # Room-specific ambiences (5 rooms)
 _AMBIENCES = (

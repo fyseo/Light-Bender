@@ -63,7 +63,7 @@ DURATIONS = {
     "block_grab": 0.3,
     "block_slide": 2.0,   # Seamless loop
     "wall_hit": 0.4,
-    "exit_pulse": 2.0,    # Slowed down (was 1.0)
+    "exit_pulse": 4.0,    # Slowed down (was 1.0), now 4s period (0.25Hz)
     # Ambience (looping)
     "ambient_room1": 10.0,
     "ambient_room2": 10.0,
@@ -604,11 +604,11 @@ def synthesize_wall_hit(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def synthesize_exit_pulse(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    pulse = 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.5 * t)  # Slowed from 1Hz to 0.5Hz
-    signal = (np.sin(2.0 * np.pi * 330.0 * t) * 0.6 +
-              np.sin(2.0 * np.pi * 495.0 * t) * 0.4) * pulse
-    env = _envelope(t, 2.0, attack=0.2, release=0.8)  # Longer duration
-    return _stereo_spread(signal * env * 0.15, width=0.25)
+    pulse = 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.25 * t)  # Slowed to 0.25Hz (4s period)
+    signal = (np.sin(2.0 * np.pi * 330.0 * t) * 0.5 +
+              np.sin(2.0 * np.pi * 495.0 * t) * 0.3) * pulse
+    env = _envelope(t, 4.0, attack=0.3, release=1.2)  # Longer duration, gentler
+    return _stereo_spread(signal * env * 0.1, width=0.2)
 
 
 def synthesize_ui_confirm(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
