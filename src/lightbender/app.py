@@ -475,6 +475,7 @@ class App:
         self._quit_confirm = False
         self._settings_open = False
         self._bar_hover = ""
+        self.audio.play("ui_navigate")
         if self._pause_return == "playing" and self.state.state is GameState.PLAYING:
             self.state.transition(GameState.PAUSED)
 
@@ -485,6 +486,7 @@ class App:
         self._settings_open = False
         self._settings_drag = False
         self._bar_hover = ""
+        self.audio.play("ui_confirm")
         if self.state.state is GameState.PAUSED:
             self.state.transition(GameState.PLAYING)
 
@@ -600,11 +602,13 @@ class App:
         self._settings_drag = False
         self._quit_confirm = False
         self._bar_hover = ""
+        self.audio.play("ui_confirm")
 
     def _close_settings(self) -> None:
         self._settings_open = False
         self._settings_drag = False
         save_settings(self.settings)
+        self.audio.play("ui_cancel")
 
     # -- pause bar -----------------------------------------------------------
     def _pause_bar_buttons(self, width: int, height: int) -> dict[str, tuple[float, float, float, float]]:
@@ -994,6 +998,8 @@ class App:
 
     # -- simulation ----------------------------------------------------------
     def _restart(self, keep_state: bool = False) -> None:
+        # Stop any playing death sound before restarting
+        self.audio.stop_all()
         # Rebuild from immutable room data so bleachout and manual restart both
         # clear block placement, lamp timers, bolts, held state, and cooldowns.
         self.world = World(self.room)
@@ -1261,6 +1267,7 @@ class App:
                 elif self._bar_hover == "settings":
                     self._open_settings()
                 elif self._bar_hover == "leave":
+                    self.audio.play("ui_navigate")
                     if self._pause_return == "playing":
                         self._start_transition(self._open_levels_menu)
                     else:
@@ -1388,13 +1395,22 @@ class App:
 
         if self._grabbing:
             if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
+                # Check if block is actually moving before playing slide sound
+                block = world.held_block
+                was_moving = getattr(self, '_block_was_moving', False)
+                is_moving = block is not None and (abs(block.velocity.x) > 0.05 or abs(block.velocity.z) > 0.05)
+                self._block_was_moving = is_moving
+
                 update_grab(world, aim, dt)
-                # Play block slide sound occasionally while sliding
-                if int(self.time * 8) % 8 == 0:
+                # Play block slide sound only when actually moving
+                if is_moving and not was_moving:
                     self.audio.play("block_slide", 0.3)
+                elif was_moving and not is_moving:
+                    self.audio.stop_sound("block_slide")
             else:
                 release_grab(world)
                 self._grabbing = False
+                self.audio.stop_sound("block_slide")
 
         if self._aiming_lamp:
             if self.input.mouse_down(glfw.MOUSE_BUTTON_RIGHT) and aim is not None:
@@ -1408,7 +1424,7 @@ class App:
         if notches:
             if self._grabbing:
                 if try_rotate(world, notches):
-                    self.audio.play("rotate")
+                    self.audio.play("block_slide", 0.25)  # Use block_slide for rotation too
                     self._tutorial_rotated = True
             elif self._aiming_lamp:
                 if try_aim_lamp(world, notches):

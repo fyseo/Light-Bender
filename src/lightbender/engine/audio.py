@@ -294,6 +294,21 @@ class Audio:
             self._muted.set()
         return self._muted.is_set()
 
+    def stop_all(self) -> None:
+        """Stop all currently playing sounds immediately."""
+        self._voices.clear()
+        self._duck_frames = 0
+        # Clear any pending commands
+        while True:
+            try:
+                self._commands.get_nowait()
+            except queue.Empty:
+                break
+
+    def stop_sound(self, cue: str) -> None:
+        """Stop a specific sound cue by name."""
+        self._voices = [v for v in self._voices if v.bus != cue]
+
     @property
     def muted(self) -> bool:
         """Whether playback is currently muted."""

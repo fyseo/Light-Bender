@@ -22,6 +22,7 @@ SEED = 0xD5A0D10
 # Core gameplay cues
 CUES = (
     "hurt", "bleach",
+    "bolt", "shatter", "dash", "land", "grab", "rotate", "relight", "exit",
     "ui_confirm", "ui_cancel", "ui_navigate",
     "block_grab", "block_slide", "wall_hit",
     "exit_pulse",
@@ -47,14 +48,22 @@ OUTPUT_DIR = Path(__file__).resolve().parents[1] / "assets" / "audio"
 DURATIONS = {
     # Gameplay cues
     "hurt": 8.0,          # Continuous loop, crossfaded by exposure
-    "bleach": 4.0,        # Evolving death event
+    "bleach": 2.5,        # Evolving death event (shortened)
+    "bolt": 0.25,         # Airy woosh
+    "shatter": 0.5,       # Glass-like break
+    "dash": 0.4,          # Bigger woosh
+    "land": 0.3,          # Soft landing thud
+    "grab": 0.2,          # Mechanical catch
+    "rotate": 0.3,        # Metallic tick
+    "relight": 0.7,       # Warm ascending chord
+    "exit": 1.1,          # Resolved chord
     "ui_confirm": 0.15,
     "ui_cancel": 0.15,
     "ui_navigate": 0.1,
     "block_grab": 0.3,
     "block_slide": 2.0,   # Seamless loop
     "wall_hit": 0.4,
-    "exit_pulse": 1.0,
+    "exit_pulse": 2.0,    # Slowed down (was 1.0)
     # Ambience (looping)
     "ambient_room1": 10.0,
     "ambient_room2": 10.0,
@@ -358,7 +367,7 @@ def synthesize_hurt(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
             burst = _lowpass(burst, rng.uniform(800, 3000))
             signal[idx_start:idx_end] += burst * grain_env * rng.uniform(0.1, 0.4)
 
-    close = (base * 0.3 + signal * 0.7) * 0.4
+    close = (base * 0.3 + signal * 0.7) * 0.5  # Slightly louder (was 0.4)
     close = _lowpass(close, 4000.0)
 
     # Layer 2: Mid
@@ -367,7 +376,7 @@ def synthesize_hurt(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     mid = mid / np.max(np.abs(mid))
     mid = _lowpass(mid, 800.0)
     mod = 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.15 * t)
-    mid = mid * mod * 0.25
+    mid = mid * mod * 0.3  # Slightly louder (was 0.25)
     mid = _lowpass(mid, 1500.0)
 
     # Layer 3: Far
@@ -377,44 +386,44 @@ def synthesize_hurt(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     far = _lowpass(far, 300.0)
     far *= 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.08 * t)
 
-    combined = close * 0.5 + mid * 0.35 + far * 0.15
+    combined = close * 0.5 + mid * 0.4 + far * 0.15  # Slightly louder mid/far
     env = np.sin(np.pi * np.clip(t / 8.0, 0.0, 1.0)) ** 0.4
     return _stereo_spread((combined * env).astype(np.float32), width=0.35)
 
 
 def synthesize_bleach(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    duration = 4.0
+    duration = 2.5  # Shortened from 4s to 2.5s
 
-    # Phase 1: Attack (0-0.3s)
-    attack_t = t[t < 0.3]
+    # Phase 1: Attack (0-0.2s) - sharper, quicker
+    attack_t = t[t < 0.2]
     if len(attack_t) > 0:
-        attack = np.sin(2.0 * np.pi * 110.0 * attack_t) * np.exp(-attack_t * 18.0)
-        attack *= np.exp(-attack_t * 18.0) * np.minimum(1.0, attack_t * 120.0)
+        attack = np.sin(2.0 * np.pi * 165.0 * attack_t) * np.exp(-attack_t * 25.0)
+        attack *= np.exp(-attack_t * 20.0) * np.minimum(1.0, attack_t * 200.0)
     else:
         attack = np.array([])
 
-    # Phase 2: Decay
-    decay_t = t[(t >= 0.3) & (t < 2.5)]
+    # Phase 2: Decay (0.2-1.5s) - faster spectral decay
+    decay_t = t[(t >= 0.2) & (t < 1.5)]
     if len(decay_t) > 0:
-        rel_t = decay_t - 0.3
-        decay_signal = 0.6 * np.sin(2.0 * np.pi * 165.0 * rel_t) * np.exp(-rel_t * 1.2)
-        decay_signal += 0.3 * np.sin(2.0 * np.pi * 330.0 * rel_t) * np.exp(-rel_t * 2.0)
-        decay_signal *= np.exp(-rel_t * 0.8)
+        rel_t = decay_t - 0.2
+        decay_signal = 0.7 * np.sin(2.0 * np.pi * 140.0 * rel_t) * np.exp(-rel_t * 2.0)
+        decay_signal += 0.25 * np.sin(2.0 * np.pi * 280.0 * rel_t) * np.exp(-rel_t * 3.0)
+        decay_signal *= np.exp(-rel_t * 1.2)
     else:
         decay_signal = np.array([])
 
-    # Phase 3: Tail
-    tail_t = t[t >= 2.5]
+    # Phase 3: Tail (1.5-2.5s) - shorter sub-bass tail
+    tail_t = t[t >= 1.5]
     if len(tail_t) > 0:
-        rel_t = tail_t - 2.5
-        tail = np.sin(2.0 * np.pi * 35.0 * rel_t) * np.exp(-rel_t * 0.8) * 0.2
-        tail *= 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.1 * rel_t)
+        rel_t = tail_t - 1.5
+        tail = np.sin(2.0 * np.pi * 40.0 * rel_t) * np.exp(-rel_t * 1.2) * 0.15
+        tail *= 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.15 * rel_t)
     else:
         tail = np.array([])
 
     full = np.concatenate([attack, decay_signal, tail])
     full = full[:len(t)]
-    env = _envelope(t, 4.0, attack=0.05, release=1.5)
+    env = _envelope(t, duration, attack=0.03, release=0.8)
     full *= env
     return _stereo_spread(full.astype(np.float32), width=0.5)
 
@@ -423,20 +432,20 @@ def _ui_click(t: np.ndarray, rng: np.random.Generator, type_: str) -> np.ndarray
     if type_ == "confirm":
         fund = 220.0
         signal = np.sin(2.0 * np.pi * fund * t) * np.exp(-t * 80.0)
-        signal += rng.standard_normal(len(t)) * np.exp(-t * 100.0) * 0.1
+        signal += rng.standard_normal(len(t)) * np.exp(-t * 100.0) * 0.15
         signal *= np.exp(-t * 30.0)
     elif type_ == "cancel":
         fund = 165.0
         signal = np.sin(2.0 * np.pi * fund * t) * np.exp(-t * 60.0)
-        signal += rng.standard_normal(len(t)) * np.exp(-t * 80.0) * 0.2
+        signal += rng.standard_normal(len(t)) * np.exp(-t * 80.0) * 0.25
         signal *= np.exp(-t * 20.0)
     else:  # navigate
         fund = 440.0
         signal = np.sin(2.0 * np.pi * fund * t) * np.exp(-t * 120.0)
         signal *= np.exp(-t * 50.0)
 
-    click = rng.standard_normal(len(t)) * np.exp(-t * 500.0) * 0.05
-    return _stereo_spread((signal + click) * 0.5, width=0.2)
+    click = rng.standard_normal(len(t)) * np.exp(-t * 500.0) * 0.08
+    return _stereo_spread((signal + click) * 0.8, width=0.2)
 
 
 def synthesize_ui_confirm(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -449,6 +458,110 @@ def synthesize_ui_cancel(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 def synthesize_ui_navigate(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return _ui_click(t, rng, "navigate")
+
+
+# ============================================================
+# New Gameplay Cues (Bolt, Shatter, Dash, Land, Grab, Rotate, Relight, Exit)
+# ============================================================
+
+def synthesize_bolt(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Bolt - airy woosh with subtle pitch sweep, not a sharp chirp."""
+    noise = rng.standard_normal(len(t))
+    noise = np.cumsum(noise * 0.001)
+    noise = noise / np.max(np.abs(noise))
+    noise = _lowpass(noise, 3000.0)  # Softer high end
+
+    # Gentle pitch sweep downward (woosh feel)
+    sweep = _chirp(t, DURATIONS["bolt"], 800.0, 150.0)
+
+    signal = noise * 0.7 + sweep * 0.3  # More noise, less chirp
+    env = np.exp(-t * 12.0) * np.minimum(1.0, t * 50.0)
+    return _stereo_spread((signal * env).astype(np.float32), width=0.45)
+
+
+def synthesize_shatter(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Shatter - glass-like break with resonant ring."""
+    duration = DURATIONS["shatter"]
+    env = np.exp(-t * 12.0) * np.minimum(1.0, t * 80.0)
+
+    noise = rng.standard_normal(len(t)) * np.exp(-t * 20.0)
+    noise = _lowpass(noise, 6000.0)
+
+    ring = (np.sin(2.0 * np.pi * 2200.0 * t) * 0.5 +
+            np.sin(2.0 * np.pi * 3300.0 * t) * 0.3) * np.exp(-t * 8.0)
+
+    signal = noise * 0.6 + ring * 0.4
+    return _stereo_spread((signal * np.exp(-t * 10.0)).astype(np.float32), width=0.45)
+
+
+def synthesize_dash(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Dash - bigger woosh with more low-end and body."""
+    duration = DURATIONS["dash"]
+    whoosh = rng.standard_normal(len(t))
+    whoosh = np.cumsum(whoosh * 0.001)
+    whoosh = whoosh / np.max(np.abs(whoosh))
+    whoosh = _lowpass(whoosh, 600.0)  # More low-end
+
+    sweep = _chirp(t, duration, 80.0, 300.0)  # Lower, slower sweep
+    signal = whoosh * 0.8 + sweep * 0.2  # More body, less chirp
+    env = np.sin(np.pi * np.clip(t / duration, 0.0, 1.0)) ** 0.6
+    return _stereo_spread((signal * env).astype(np.float32), width=0.55)
+
+
+def synthesize_land(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Land - soft low thud with subtle ring."""
+    signal = (np.sin(2.0 * np.pi * 60.0 * t) * np.exp(-t * 15.0) +
+              rng.standard_normal(len(t)) * np.exp(-t * 20.0) * 0.2)
+    env = np.exp(-t * 18.0) * np.minimum(1.0, t * 150.0)
+    return _stereo_spread((signal * env).astype(np.float32), width=0.25)
+
+
+def synthesize_grab(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Grab - low resonant mechanical catch."""
+    signal = rng.standard_normal(len(t)) * np.exp(-t * 30.0) * 0.3
+    signal = _lowpass(signal, 600.0)
+    signal *= np.exp(-t * 25.0) * np.minimum(1.0, t * 80.0)
+    return _stereo_spread(signal.astype(np.float32), width=0.2)
+
+
+def synthesize_rotate(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Rotate - metallic tick, shorter version of block_slide."""
+    duration = DURATIONS["rotate"]
+    grind = rng.standard_normal(len(t))
+    grind = np.cumsum(grind * 0.001)
+    grind = grind / np.max(np.abs(grind))
+    grind = _lowpass(grind, 400.0)
+
+    speed_mod = 0.7 + 0.3 * np.sin(2.0 * np.pi * 1.0 * t)
+    grind *= speed_mod
+
+    tone = np.sin(2.0 * np.pi * 120.0 * t) * 0.1
+    tone = _lowpass(tone, 200.0)
+
+    env = np.sin(np.pi * np.clip(t / duration, 0.0, 1.0)) ** 0.4
+    return _stereo_spread((grind * 0.7 + tone * 0.3) * env * 0.4, width=0.25)
+
+
+def synthesize_relight(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Relight - warm ascending chord."""
+    duration = DURATIONS["relight"]
+    signal = (_chirp(t, duration, 220.0, 780.0) * 0.6 +
+              np.sin(2.0 * np.pi * 2.0 * t * 780.0) * 0.25 *
+              np.exp(-t * 0.1))
+    env = np.sin(np.pi * np.clip(t / duration, 0.0, 1.0)) ** 0.6
+    return _stereo_spread((signal * env).astype(np.float32), width=0.5)
+
+
+def synthesize_exit(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Exit - major resolution chord."""
+    duration = DURATIONS["exit"]
+    chord = (0.35 * np.sin(2.0 * np.pi * 261.6 * t) +
+             0.28 * np.sin(2.0 * np.pi * 329.6 * t) +
+             0.22 * np.sin(2.0 * np.pi * 392.0 * t) +
+             0.15 * np.sin(2.0 * np.pi * 523.3 * t))
+    signal = chord + 0.03 * rng.standard_normal(len(t))
+    env = np.sin(np.pi * np.clip(t / duration, 0.0, 1.0)) ** 0.5
+    return _stereo_spread((signal * env).astype(np.float32), width=0.55)
 
 
 def synthesize_block_grab(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -491,11 +604,11 @@ def synthesize_wall_hit(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def synthesize_exit_pulse(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    pulse = 0.5 + 0.5 * np.sin(2.0 * np.pi * 1.0 * t)
+    pulse = 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.5 * t)  # Slowed from 1Hz to 0.5Hz
     signal = (np.sin(2.0 * np.pi * 330.0 * t) * 0.6 +
               np.sin(2.0 * np.pi * 495.0 * t) * 0.4) * pulse
-    env = _envelope(t, 1.0, attack=0.2, release=0.5)
-    return _stereo_spread(signal * env * 0.2, width=0.3)
+    env = _envelope(t, 2.0, attack=0.2, release=0.8)  # Longer duration
+    return _stereo_spread(signal * env * 0.15, width=0.25)
 
 
 def synthesize_ui_confirm(t: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -650,12 +763,88 @@ def synthesize_music(t: np.ndarray, rng: np.random.Generator, track: str) -> np.
     duration = DURATIONS[track]
 
     if track == "music_title":
-        base = 98.0
+        # Title: ethereal, mysterious - sparse harp-like tones with long reverb
+        base = 73.42  # D2 - deep, mysterious
         chord_a = _music_chord(t, base, "minor")
-        chord_b = _music_chord(t, base * 1.125, "major")
+        chord_b = _music_chord(t, base * 1.5, "minor")  # perfect fifth
+        chord_c = _music_chord(t, base * 1.875, "major")  # major sixth
         blend = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / duration)
-        swell = 0.7 + 0.3 * np.sin(2.0 * np.pi * 0.04 * t + 0.5)
-        signal = (chord_a * (1.0 - blend) + chord_b * blend) * swell * 0.04
+        chord_d = _music_chord(t, base * 1.333, "minor")  # perfect fourth
+
+        # Slow, sparse progression
+        swell = 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.02 * t + 0.5)
+        signal = (chord_a * 0.4 + chord_b * 0.25 + chord_c * 0.2 + chord_d * 0.15) * swell * 0.035
+
+        # Add subtle high harmonic shimmer
+        shimmer = np.sin(2.0 * np.pi * 1200.0 * t) * np.exp(-t * 0.01) * 0.02
+        signal += shimmer
+
+    elif track == "music_ending":
+        base = 110.0
+        chord = _music_chord(t, base, "major")
+        fade = np.clip(1.0 - t / duration * 0.7, 0.0, 1.0)
+        swell = 0.6 + 0.4 * np.sin(2.0 * np.pi * 0.05 * t + 0.5)
+        signal = chord * swell * fade * 0.05
+
+    elif track == "music_room1":
+        # Room 1: Cold cave - sparse, cold, minimal
+        base_hz = 55.0  # A1
+        chord_a = _music_chord(t, base_hz, "minor")
+        chord_b = _music_chord(t, base_hz * 1.333, "minor")  # fourth
+        chord_c = _music_chord(t, base_hz * 2.0, "minor")  # octave
+        blend = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / duration)
+        swell = 0.4 + 0.6 * np.sin(2.0 * np.pi * 0.03 * t + 0.5)
+        signal = (chord_a * 0.5 + chord_b * 0.3 + chord_c * 0.2) * swell * 0.03
+
+    elif track == "music_room2":
+        # Room 2: Wind through stone - airy, modal
+        base_hz = 65.41  # C2
+        chord_a = _music_chord(t, base_hz, "minor")
+        chord_b = _music_chord(t, base_hz * 1.25, "minor")  # major third
+        chord_c = _music_chord(t, base_hz * 1.5, "minor")  # perfect fifth
+        blend = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / duration)
+        swell = 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.04 * t + 0.3)
+
+        # Add wind-like texture
+        wind_texture = np.sin(2.0 * np.pi * 15.0 * t) * np.exp(-t * 0.001) * 0.01
+        signal = (chord_a * 0.45 + chord_b * 0.3 + chord_c * 0.25) * swell * 0.035 + wind_texture
+
+    elif track == "music_room3":
+        # Room 3: Resonant metal - metallic, precise
+        base_hz = 73.42  # D2
+        chord_a = _music_chord(t, base_hz, "minor")
+        chord_b = _music_chord(t, base_hz * 1.25, "minor")  # major third
+        chord_c = _music_chord(t, base_hz * 1.5, "minor")  # perfect fifth
+        chord_d = _music_chord(t, base_hz * 1.875, "major")  # major sixth
+        blend = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / duration)
+        swell = 0.55 + 0.45 * np.sin(2.0 * np.pi * 0.05 * t + 0.2)
+
+        # Add metallic shimmer
+        metallic = np.sin(2.0 * np.pi * 880.0 * t) * np.exp(-t * 0.005) * 0.015
+        signal = (chord_a * 0.4 + chord_b * 0.25 + chord_c * 0.2 + chord_d * 0.15) * swell * 0.03 + metallic
+
+    elif track == "music_room4":
+        # Room 4: Sweeping wind - phasing, movement
+        base_hz = 82.41  # E2
+        chord_a = _music_chord(t, base_hz, "minor")
+        chord_b = _music_chord(t, base_hz * 1.5, "minor")  # perfect fifth
+        chord_c = _music_chord(t, base_hz * 2.0, "minor")  # octave
+        blend = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / duration)
+
+        # Phasing swell
+        phase = 2.0 * np.pi * 0.06 * t
+        swell = 0.5 + 0.5 * np.sin(phase) + 0.3 * np.sin(phase * 1.5)
+        signal = (chord_a * 0.5 + chord_b * 0.3 + chord_c * 0.2) * swell * 0.035
+
+    elif track == "music_room5":
+        # Room 5: Deep abyss - deep, ominous
+        base_hz = 41.20  # E1
+        chord_a = _music_chord(t, base_hz, "minor")
+        chord_b = _music_chord(t, base_hz * 2.0, "minor")
+        chord_c = _music_chord(t, base_hz * 3.0, "minor")
+        blend = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / duration)
+        swell = 0.6 + 0.4 * np.sin(2.0 * np.pi * 0.02 * t + 1.0)
+        signal = (chord_a * 0.5 + chord_b * 0.3 + chord_c * 0.2) * swell * 0.04
 
     elif track == "music_ending":
         base = 110.0
@@ -665,10 +854,10 @@ def synthesize_music(t: np.ndarray, rng: np.random.Generator, track: str) -> np.
         signal = chord * swell * fade * 0.05
 
     else:
+        # Fallback
         room_num = int(track[-1]) if track[-1].isdigit() else 1
         profile = ROOM_PROFILES[room_num]
         base_hz = profile["base_hz"]
-
         chord_a = _music_chord(t, base_hz, "minor")
         chord_b = _music_chord(t, base_hz * 1.125, "major")
         blend = 0.5 - 0.5 * np.cos(2.0 * np.pi * t / duration)
@@ -724,6 +913,22 @@ def synthesize(name: str) -> np.ndarray:
         return synthesize_hurt(t, rng)
     if name == "bleach":
         return synthesize_bleach(t, rng)
+    if name == "bolt":
+        return synthesize_bolt(t, rng)
+    if name == "shatter":
+        return synthesize_shatter(t, rng)
+    if name == "dash":
+        return synthesize_dash(t, rng)
+    if name == "land":
+        return synthesize_land(t, rng)
+    if name == "grab":
+        return synthesize_grab(t, rng)
+    if name == "rotate":
+        return synthesize_rotate(t, rng)
+    if name == "relight":
+        return synthesize_relight(t, rng)
+    if name == "exit":
+        return synthesize_exit(t, rng)
     if name == "ui_confirm":
         return synthesize_ui_confirm(t, rng)
     if name == "ui_cancel":
@@ -738,6 +943,8 @@ def synthesize(name: str) -> np.ndarray:
         return synthesize_wall_hit(t, rng)
     if name == "exit_pulse":
         return synthesize_exit_pulse(t, rng)
+    if name == "exit":
+        return synthesize_exit(t, rng)
     if name.startswith("ambient_room"):
         room = int(name[-1])
         return synthesize_ambient(t, rng, room)
